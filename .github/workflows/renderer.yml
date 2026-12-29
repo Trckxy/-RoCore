@@ -1,0 +1,50 @@
+name: Renderer tests
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  renderer:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+      - run: dotnet build -c Release
+      - name: Test renderer preferences
+        shell: pwsh
+        run: |
+          $dir = Join-Path $env:RUNNER_TEMP 'rocore-test'
+          New-Item -ItemType Directory -Force $dir | Out-Null
+          $path = Join-Path $dir 'ClientAppSettings.json'
+          '{"OtherFlag":"keep","FFlagDebugGraphicsPreferOpenGL":"True"}' | Set-Content $path
+          function Apply($mode) {
+            dotnet run --no-build -c Release -- $mode $path
+            if ($LASTEXITCODE -ne 0) { throw "Apply failed: $mode" }
+          }
+          Apply vulkan
+          $s = Get-Content $path -Raw | ConvertFrom-Json
+          if ($s.OtherFlag -ne 'keep' -or $s.FFlagDebugGraphicsPreferVulkan -ne $true -or $s.PSObject.Properties.Name -contains 'FFlagDebugGraphicsPreferOpenGL') { throw 'Incorrect Vulkan settings' }
+          $hash = (Get-FileHash $path).Hash
+          $count = @(Get-ChildItem $dir -Filter '*.bak').Count
+          Apply vulkan
+          if ((Get-FileHash $path).Hash -ne $hash -or @(Get-ChildItem $dir -Filter '*.bak').Count -ne $count) { throw 'Redundant write' }
+          Apply d3d11
+          $s = Get-Content $path -Raw | ConvertFrom-Json
+          if ($s.FFlagDebugGraphicsPreferD3D11 -ne $true -or $s.PSObject.Properties.Name -contains 'FFlagDebugGraphicsPreferVulkan') { throw 'Incorrect D3D11 settings' }
+          Apply opengl
+          $s = Get-Content $path -Raw | ConvertFrom-Json
+          if ($s.FFlagDebugGraphicsPreferOpenGL -ne $true) { throw 'Incorrect OpenGL settings' }
+          Apply auto
+          $s = Get-Content $path -Raw | ConvertFrom-Json
+          if ($s.OtherFlag -ne 'keep' -or @($s.PSObject.Properties.Name | Where-Object { $_ -like 'FFlagDebugGraphicsPrefer*' }).Count -ne 0) { throw 'Reset failed' }
+          'invalid json' | Set-Content $path
+          $hash = (Get-FileHash $path).Hash
+          dotnet run --no-build -c Release -- vulkan $path
+          if ($LASTEXITCODE -eq 0 -or (Get-FileHash $path).Hash -ne $hash) { throw 'Malformed configuration not protected' }
+          exit 0
+      - run: dotnet publish -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -o publish
+      - uses: actions/upload-artifact@v4
+        with:
+          name: RoCore-win-x64
+          path: publish/
