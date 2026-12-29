@@ -50,22 +50,21 @@ try
     }
     else settings = new();
 
-    JsonObject snapshot = (JsonObject)settings.DeepClone();
-    bool changed = false;
-    foreach (string flag in flags)
-    {
-        if (flag != selected)
-            changed |= settings.Remove(flag);
-        else if (settings[flag] is not JsonValue value || !value.TryGetValue<bool>(out bool enabled) || !enabled)
-        {
-            settings[flag] = true;
-            changed = true;
-        }
-    }
-    if (!changed)
+    bool IsEnabled(string flag) => settings[flag] is JsonValue value &&
+        ((value.TryGetValue<bool>(out bool enabled) && enabled) ||
+         (value.TryGetValue<string>(out string? text) && bool.TryParse(text, out bool parsed) && parsed));
+    if (flags.All(flag => flag == selected ? IsEnabled(flag) : !settings.ContainsKey(flag)))
     {
         Console.WriteLine("Renderer preference already set. No files changed.");
         return 0;
+    }
+    JsonObject snapshot = (JsonObject)settings.DeepClone();
+    foreach (string flag in flags)
+    {
+        if (flag != selected)
+            settings.Remove(flag);
+        else if (!IsEnabled(flag))
+            settings[flag] = true;
     }
     Directory.CreateDirectory(Path.GetDirectoryName(path)!);
     temp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
