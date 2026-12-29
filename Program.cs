@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 
@@ -27,6 +28,19 @@ try
     string path = Path.GetFullPath(args[1]);
     if (!Path.GetFileName(path).Equals("ClientAppSettings.json", StringComparison.OrdinalIgnoreCase))
         throw new ArgumentException("Expected ClientAppSettings.json");
+    foreach (string name in new[] { "RobloxPlayerBeta", "Bloxstrap" })
+    {
+        var processes = Process.GetProcessesByName(name);
+        try
+        {
+            if (processes.Length > 0)
+                throw new InvalidOperationException("Close Roblox and Bloxstrap before changing settings.");
+        }
+        finally
+        {
+            foreach (var process in processes) process.Dispose();
+        }
+    }
     bool exists = File.Exists(path);
     JsonObject settings;
     if (exists)
@@ -36,6 +50,7 @@ try
     }
     else settings = new();
 
+    JsonObject snapshot = (JsonObject)settings.DeepClone();
     bool changed = false;
     foreach (string flag in flags)
     {
@@ -57,7 +72,14 @@ try
     using (var output = new FileStream(temp, FileMode.CreateNew, FileAccess.Write))
         JsonSerializer.Serialize(output, settings, new JsonSerializerOptions { WriteIndented = true });
     if (exists)
+    {
+        using (var current = File.OpenRead(path))
+        {
+            if (!JsonNode.DeepEquals(snapshot, JsonNode.Parse(current)))
+                throw new IOException("Settings changed during the operation. Retry after closing the launcher.");
+        }
         File.Replace(temp, path, path + "." + Guid.NewGuid().ToString("N") + ".bak");
+    }
     else
         File.Move(temp, path);
     temp = null;
