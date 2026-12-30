@@ -103,8 +103,9 @@ internal static class Renderer
     }
 
     // Reuse one buffer for normal lines. Preserve the remainder across reads.
-    private ref struct LogLines(StreamReader reader, Span<char> buffer)
+    private ref struct LogLines(StreamReader reader, Span<char> storage)
     {
+        private readonly Span<char> buffer = storage;
         private int start, end;
         private bool afterCr;
 
