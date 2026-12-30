@@ -43,5 +43,22 @@ try
         finally { Console.SetOut(terminal); }
         Check(output.ToString().Contains(expected) && code == (expected == "Unknown" ? 2 : 0), expected);
     }
+    string last = Path.Combine(folder, "new_Player_xyz.log");
+    File.WriteAllText(last, dx + "\n" + dx);
+    Check(Renderer.Status(root) == 0, "repeated adapter lines agree");
+    File.SetLastWriteTimeUtc(old, File.GetLastWriteTimeUtc(last));
+    Check(Renderer.Status(root) == 2, "ambiguous latest log");
+    File.SetLastWriteTimeUtc(old, DateTime.UtcNow.AddHours(-2));
+    string config = Renderer.FindTargets(root).First(p => p.Contains("version-a"));
+    Touch(config);
+    var now = DateTime.UtcNow;
+    File.SetCreationTimeUtc(last, now.AddMinutes(-20));
+    File.SetLastWriteTimeUtc(last, now.AddMinutes(-10));
+    File.SetLastWriteTimeUtc(config, now.AddMinutes(-5));
+    Check(Renderer.Status(root) == 2, "settings newer than last session");
+    File.SetLastWriteTimeUtc(last, now);
+    Check(Renderer.Status(root) == 2, "old log appended after settings change");
+    File.SetCreationTimeUtc(last, now.AddMinutes(-2));
+    Check(Renderer.Status(root) == 0, "fresh session after switch");
 }
 finally { Directory.Delete(root, true); }

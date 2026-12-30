@@ -27,38 +27,73 @@ internal static class Renderer
     {
         root ??= Local;
         string folder = Path.Combine(root, "Roblox", "logs");
-        FileInfo? log = Directory.Exists(folder)
-            ? new DirectoryInfo(folder).EnumerateFiles("*_Player_*.log").MaxBy(file => file.LastWriteTimeUtc)
-            : null;
+        FileInfo? log = null;
+        bool tied = false;
+        if (Directory.Exists(folder))
+        {
+            foreach (var candidate in new DirectoryInfo(folder).EnumerateFiles("*_Player_*.log"))
+            {
+                if (log == null || candidate.LastWriteTimeUtc > log.LastWriteTimeUtc)
+                {
+                    log = candidate;
+                    tied = false;
+                }
+                else if (candidate.LastWriteTimeUtc == log.LastWriteTimeUtc) tied = true;
+            }
+        }
         if (log == null)
         {
             Console.WriteLine("Unknown renderer. No desktop Player log found.");
             return 2;
         }
 
-        Console.WriteLine($"Latest Player log updated {log.LastWriteTime:g} (local time)");
+        if (tied)
+        {
+            Console.WriteLine("Unknown renderer. Multiple Player logs have the same latest timestamp.");
+            return 2;
+        }
+        Console.WriteLine($"Player log created {log.CreationTime:G}, updated {log.LastWriteTime:G} (local time)");
+        // An older session may still be appending after a settings change.
+        foreach (var target in FindTargets(root))
+        {
+            if (!File.Exists(target)) continue;
+            var changed = File.GetLastWriteTimeUtc(target);
+            if (changed < log.CreationTimeUtc && changed < log.LastWriteTimeUtc) continue;
+            Console.WriteLine("Unknown renderer. A detected settings file may have changed since this session started.");
+            Console.WriteLine("Restart Roblox, join a game and check option 1 again.");
+            return 2;
+        }
         using var file = File.Open(log.FullName, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
         using var reader = new StreamReader(file);
-        var matches = new HashSet<string>();
+        string? found = null;
         const string marker = "[FLog::Graphics] ";
         for (int i = 0; i < 5000 && reader.ReadLine() is string line; i++)
         {
             int index = line.IndexOf(marker, StringComparison.Ordinal);
             if (index < 0) continue;
             var message = line.AsSpan(index + marker.Length);
+            string current;
             if (message.StartsWith("D3D11 Adapter:", StringComparison.OrdinalIgnoreCase))
-                matches.Add("DirectX 11");
+                current = "DirectX 11";
             else if (message.StartsWith("Vulkan: swapchain images ", StringComparison.OrdinalIgnoreCase))
-                matches.Add("Vulkan");
+                current = "Vulkan";
             else if (message.StartsWith("GL Renderer:", StringComparison.OrdinalIgnoreCase))
-                matches.Add("OpenGL");
+                current = "OpenGL";
+            else continue;
+
+            if (found != null && found != current)
+            {
+                Console.WriteLine("Unknown renderer. Conflicting graphics markers.");
+                return 2;
+            }
+            found = current;
         }
-        if (matches.Count != 1)
+        if (found == null)
         {
-            Console.WriteLine("Unknown renderer. Missing or conflicting graphics markers.");
+            Console.WriteLine("Unknown renderer. Missing graphics markers.");
             return 2;
         }
-        Console.WriteLine($"Log suggests {matches.Single()}. Check the timestamp before comparing FPS.");
+        Console.WriteLine($"Log suggests {found}. Check the timestamp before comparing FPS.");
         return 0;
     }
 }

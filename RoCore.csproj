@@ -7,6 +7,6 @@
     <PublishAot Condition="'$(RuntimeIdentifier)' == 'win-x64' and '$(PublishAot)' == ''">true</PublishAot>
     <PublishTrimmed>true</PublishTrimmed>
     <ILLinkTreatWarningsAsErrors>true</ILLinkTreatWarningsAsErrors>
-    <Version>0.2.0</Version>
+    <Version>0.2.1</Version>
   </PropertyGroup>
 </Project>
