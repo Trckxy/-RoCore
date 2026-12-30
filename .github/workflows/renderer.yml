@@ -90,6 +90,20 @@ jobs:
           if (Test-Path $path) { throw "Unnecessary file" }
           Apply vulkan
           if (!(Test-Path $path)) { throw "Missing new file" }
+          $path = Join-Path $dir 'lod\ClientAppSettings.json'
+          New-Item -ItemType Directory (Split-Path $path) | Out-Null
+          Copy-Item presets/lod/ClientAppSettings.json $path
+          $key = 'DFIntCSGLevelOfDetailSwitchingDistance'
+          foreach ($mode in 'auto','d3d11','auto') {
+            Apply $mode
+            $lod = Get-Content $path -Raw | ConvertFrom-Json -AsHashtable
+            $expected = if ($mode -eq 'auto') { 2 } else { 3 }
+            if ($lod.Count -ne $expected -or $lod[$key] -cne '200' -or $lod[$key + 'L12'] -cne '400') {
+              throw "Unexpected LOD settings after $mode"
+            }
+          }
+          Write-Host 'PASS isolated LOD preset survives renderer changes'
+          $path = Join-Path $dir 'new folder\ClientAppSettings.json'
           $menu = ' ' | & .\publish\RoCoreTools.exe
           if ($LASTEXITCODE -ne 0 -or !($menu -match 'RoCore Tools')) { throw 'Menu failure' }
           $invalid = @('[]', 'null', '{"a":1,"a":2}', '{"nested":{"a":1,"a":2}}', '{"a":')

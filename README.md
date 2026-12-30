@@ -6,6 +6,15 @@ For a signed release, use **RoCore-win-x64-signed** from a trusted [Windows buil
 
 RoCore leaves current graphics preferences in place. If you have already tuned the active client, Roblox can use those preferences as usual. An update may reset version-specific settings. Launching alone has no proven FPS benefit. RoCore does not change Windows priorities, install services, lower quality or force a renderer. Routine builds are labeled **-unsigned**. Only a successful signing job produces **-signed** downloads. Keep Windows protections enabled.
 
+## Optional geometry LOD experiment
+
+[ClientAppSettings.json](presets/lod/ClientAppSettings.json) requests earlier detail transitions for eligible distant geometry. Roblox [documents automatic detail](https://create.roblox.com/docs/reference/engine/enums/RenderFidelity) at 250 and 500 studs. This trial uses 200 and 400 for the first two [allowlisted CSG distances](https://devforum.roblox.com/t/allowlist-for-local-client-configuration-via-fast-flags/3966569). Other thresholds, textures, shaders, resolution, renderer and graphics slider stay untouched. RoCore never installs this file automatically.
+
+1. For the desktop Player, locate RobloxPlayerBeta.exe through Task Manager → Open file location. Close Roblox before editing. Use the ClientSettings folder beside that executable, creating the folder if needed.
+2. If ClientAppSettings.json is absent, copy the preset there. If it exists, back it up outside ClientSettings and merge only the two keys into its JSON object, replacing existing values without duplicating keys. Skip the edit if unsure. The settings apply across experiences in this Player version. Updates can change the folder.
+3. Compare the same distant view on a Bakon map at the same graphics level before and after restarting. Look for changes in distant silhouettes or sudden detail jumps. The menu may have little eligible geometry. A client may ignore these requests and FPS gains are unverified.
+4. To undo, close Roblox. Remove only the file you added or restore the original two values from backup, deleting keys that were previously absent. Preserve any later unrelated edits. The renderer reset in Tools leaves LOD alone.
+
 ## Test CPU usage
 
 Open one desktop Roblox Player and wait for the scene to load. Open **RoCoreTools.exe** and choose **4**. This optional test works without renderer detection. You can also run `RoCoreTools.exe cpu`.
