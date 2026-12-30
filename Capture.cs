@@ -13,7 +13,17 @@ internal readonly record struct Capture(string Metric, int Count, double Seconds
         using var csv = new TextFieldParser(path);
         csv.SetDelimiters(",");
         string[] headers = csv.ReadFields() ?? throw new InvalidDataException("Empty capture.");
-        int Column(string name) => Array.FindIndex(headers, x => x.Equals(name, StringComparison.OrdinalIgnoreCase));
+        int Column(string name)
+        {
+            int index = -1;
+            for (int i = 0; i < headers.Length; i++)
+            {
+                if (!headers[i].Equals(name, StringComparison.OrdinalIgnoreCase)) continue;
+                if (index >= 0) throw new InvalidDataException($"Duplicate CSV column: {name}.");
+                index = i;
+            }
+            return index;
+        }
         int app = Column("Application"), pid = Column("ProcessID"), chain = Column("SwapChainAddress");
         int time = Column("MsBetweenPresents");
         if (time < 0) time = Column("FrameTime");
@@ -27,6 +37,8 @@ internal readonly record struct Capture(string Metric, int Count, double Seconds
         {
             if (row.Length != headers.Length) throw new InvalidDataException("Incomplete CSV row.");
             if (!Path.GetFileName(row[app]).Equals("RobloxPlayerBeta.exe", StringComparison.OrdinalIgnoreCase)) continue;
+            if (row[pid].Length == 0 || row[chain].Length == 0)
+                throw new InvalidDataException("Roblox frame lacks a process ID or swap chain.");
             source ??= (row[pid], row[chain]);
             if (source.Value != (row[pid], row[chain]))
                 throw new InvalidDataException("Multiple Roblox processes or swap chains. Capture one game window.");

@@ -72,6 +72,7 @@ internal static class Launcher
                 if (!StillOwned(window, id)) return Resume.Missing;
                 if (IsIconic(window) != 0) return Resume.Failed;
             }
+            if (!StillOwned(window, id)) return Resume.Missing;
             // Windows can flash the taskbar instead of transferring focus.
             SetForegroundWindow(window);
             return StillOwned(window, id) ? Resume.Requested : Resume.Missing;

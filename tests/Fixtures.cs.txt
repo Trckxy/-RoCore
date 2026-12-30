@@ -9,6 +9,13 @@ try
     }
     Check(CpuTest.Percent(60, 30, 8) == 25, "CPU normalization across cores");
     Check(CpuTest.Percent(0, 30, 8) == 0, "idle CPU");
+    foreach (double invalid in new[] { double.NaN, double.PositiveInfinity })
+    {
+        bool rejected = false;
+        try { CpuTest.Percent(invalid, 30, 8); }
+        catch (InvalidOperationException) { rejected = true; }
+        Check(rejected, "reject invalid CPU time");
+    }
     using (var self = System.Diagnostics.Process.GetCurrentProcess())
     {
         bool rejected = false;

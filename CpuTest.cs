@@ -14,7 +14,7 @@ internal static class CpuTest
 
     internal static double Percent(double cpuSeconds, double seconds, uint processors)
     {
-        if (cpuSeconds < 0 || seconds <= 0 || processors == 0)
+        if (!double.IsFinite(cpuSeconds) || !double.IsFinite(seconds) || cpuSeconds < 0 || seconds <= 0 || processors == 0)
             throw new InvalidOperationException("Invalid CPU sample. Retry the test.");
         return 100 * cpuSeconds / (seconds * processors);
     }
