@@ -92,17 +92,19 @@ jobs:
           if (!(Test-Path $path)) { throw "Missing new file" }
           $path = Join-Path $dir 'lod\ClientAppSettings.json'
           New-Item -ItemType Directory (Split-Path $path) | Out-Null
-          Copy-Item presets/lod/ClientAppSettings.json $path
           $key = 'DFIntCSGLevelOfDetailSwitchingDistance'
-          foreach ($mode in 'auto','d3d11','auto') {
-            Apply $mode
-            $lod = Get-Content $path -Raw | ConvertFrom-Json -AsHashtable
-            $expected = if ($mode -eq 'auto') { 2 } else { 3 }
-            if ($lod.Count -ne $expected -or $lod[$key] -cne '200' -or $lod[$key + 'L12'] -cne '400') {
-              throw "Unexpected LOD settings after $mode"
+          foreach ($preset in @{'lod' = '400'; 'lod-closer' = '300'}.GetEnumerator()) {
+            Copy-Item "presets/$($preset.Key)/ClientAppSettings.json" $path
+            foreach ($mode in 'auto','d3d11','auto') {
+              Apply $mode
+              $lod = Get-Content $path -Raw | ConvertFrom-Json -AsHashtable
+              $expected = if ($mode -eq 'auto') { 2 } else { 3 }
+              if ($lod.Count -ne $expected -or $lod[$key] -cne '200' -or $lod[$key + 'L12'] -cne $preset.Value) {
+                throw "Unexpected $($preset.Key) settings after $mode"
+              }
             }
+            Write-Host "PASS $($preset.Key) preset survives renderer changes"
           }
-          Write-Host 'PASS isolated LOD preset survives renderer changes'
           $path = Join-Path $dir 'new folder\ClientAppSettings.json'
           $menu = ' ' | & .\publish\RoCoreTools.exe
           if ($LASTEXITCODE -ne 0 -or !($menu -match 'RoCore Tools')) { throw 'Menu failure' }

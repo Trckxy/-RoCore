@@ -35,14 +35,16 @@ internal static class Launcher
         nint window = 0;
         // A hidden or unrelated window can have the same title. Bound retries
         // in case windows keep changing order during the search.
+        var fallback = Resume.Missing;
         for (int i = 0; i < 16; i++)
         {
             window = FindWindowExW(0, window, null, "Roblox");
             if (window == 0) break;
             var result = TryResume(window);
-            if (result != Resume.Missing) return result;
+            if (result == Resume.Requested) return result;
+            if (result == Resume.Failed) fallback = Resume.Failed;
         }
-        return Resume.Missing;
+        return fallback;
     }
 
     private static Resume TryResume(nint window)
@@ -91,6 +93,7 @@ internal static class Launcher
         }
 
         ReadOnlySpan<Environment.SpecialFolder> folders = [Environment.SpecialFolder.Programs, Environment.SpecialFolder.CommonPrograms];
+        bool shortcutFailed = false;
         foreach (var folder in folders)
         {
             string programs = Environment.GetFolderPath(folder);
@@ -105,10 +108,12 @@ internal static class Launcher
             }
             catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or IOException or InvalidOperationException)
             {
-                return Fail("Windows could not open the Roblox Player shortcut. Check it in the Start menu.");
+                shortcutFailed = true;
             }
         }
-        return Fail("Roblox Player shortcut missing. Check the desktop Player installation in your Windows Start menu.");
+        return Fail(shortcutFailed
+            ? "Windows could not open the Roblox Player shortcut. Check it in the Start menu."
+            : "Roblox Player shortcut missing. Check the desktop Player installation in your Windows Start menu.");
     }
 
     private static int Fail(string message)
