@@ -2,9 +2,9 @@
 
 ## Play
 
-Download **RoCore-win-x64** from a successful [Windows build](https://github.com/Trckxy/-RoCore/actions/workflows/renderer.yml), extract it and double-click **RoCore.exe**. If a visible or minimized window titled Roblox belongs to RobloxPlayerBeta, RoCore asks Windows to restore or focus it and exits without launching the shortcut again. Windows may flash the taskbar instead. This only skips redundant launch work and does not reduce in-game CPU time. If no matching window is found, it opens the registered Start menu shortcut under Programs → Roblox → Roblox Player and exits. Only errors show a dialog. The desktop Player is required. Custom shortcuts, Store installs and third-party launchers are outside this launch path.
+For a signed release, use **RoCore-win-x64-signed** from a trusted [Windows build](https://github.com/Trckxy/-RoCore/actions/workflows/renderer.yml). Verify the publisher in the extracted executable's Properties → Digital Signatures before opening it. Leave blocked downloads blocked. If a visible or minimized window titled Roblox belongs to RobloxPlayerBeta, RoCore asks Windows to restore or focus it and exits without launching the shortcut again. Windows may flash the taskbar instead. This only skips redundant launch work and does not reduce in-game CPU time. If no matching window is found, it opens the registered Start menu shortcut under Programs → Roblox → Roblox Player and exits. Only errors show a dialog. The desktop Player is required. Custom shortcuts, Store installs and third-party launchers are outside this launch path.
 
-RoCore leaves current graphics preferences in place. If you have already tuned the active client, Roblox can use those preferences as usual. An update may reset version-specific settings. Launching alone has no proven FPS benefit. RoCore does not change Windows priorities, install services, lower quality or force a renderer. The builds are unsigned. Keep Windows protections enabled.
+RoCore leaves current graphics preferences in place. If you have already tuned the active client, Roblox can use those preferences as usual. An update may reset version-specific settings. Launching alone has no proven FPS benefit. RoCore does not change Windows priorities, install services, lower quality or force a renderer. Routine builds are labeled **-unsigned**. Only a successful signing job produces **-signed** downloads. Keep Windows protections enabled.
 
 ## Test CPU usage
 
@@ -17,7 +17,7 @@ The tool reads process CPU time twice and divides the difference by elapsed time
 
 ## Optional performance testing
 
-Download **RoCoreTools-win-x64** separately only if you want to compare renderers or manage preferences. The launcher runs independently. The tools can request a renderer and compare captures, but cannot guarantee Roblox uses a preference or determine which renderer is best without measurements.
+Download **RoCoreTools-win-x64-signed** separately only if you want to compare renderers or manage preferences. The launcher runs independently. The tools can request a renderer and compare captures, but cannot guarantee Roblox uses a preference or determine which renderer is best without measurements.
 
 1. After playing Roblox, open RoCoreTools.exe for an automatic read-only check. Press **1** to refresh or Enter to exit. Check the timestamp. This reads the newest desktop Player log locally, even if the game is closed. If it suggests DirectX 11, skip a redundant DirectX 11 trial.
 2. Close Roblox and Bloxstrap before switching. Open RoCoreTools again. Choose **2** to change renderer, then **1** for Automatic, **2** for DirectX 11, **3** for Vulkan or **4** for OpenGL. Alternative backends are experimental. Pick the correct numbered path to apply, or press Enter to cancel. For multiple versions, check the running Player's file location in Task Manager before closing it. Use the folder containing that exact RobloxPlayerBeta.exe. Only select Bloxstrap if you launch through it.
@@ -53,3 +53,25 @@ Use the actual settings path. A missing file is created when applying a specific
 Build with the .NET 10 SDK using `dotnet build -c Release`. For the native Windows executable, install the Visual Studio C++ desktop build tools and run `dotnet publish -c Release -r win-x64 -p:PublishAot=true`. Add `-p:ToolsBuild=true` to build the optional tools. CI uses a stand-in shortcut for launch tests. CI tests discovery and logs with synthetic fixtures and exercises the published executable against temporary files. Manual workflow runs also compare 20 warm launches each of the native and trimmed builds, alternating the order on one Windows runner. This measures RoCore checking an unchanged file and exiting, independent of Roblox load times.
 
 [Roblox FastFlag allowlist](https://devforum.roblox.com/t/allowlist-for-local-client-configuration-via-fast-flags/3966569) · [Player log locations](https://en.help.roblox.com/hc/en-us/articles/360016022492-How-to-Retrieve-Roblox-Studio-Logs)
+
+## Windows signing setup for maintainers
+
+A maintainer with an existing [Microsoft Artifact Signing Public Trust profile](https://learn.microsoft.com/azure/artifact-signing/quickstart) can enable release signing. The service requires identity validation and may incur charges. Review the publisher name that will be public. Never submit keys, passwords or identity documents to the repository.
+
+1. In GitHub Settings → Environments, configure **windows-signing**. Restrict deployments to the main branch only, protect the workflow on main, and require a trusted reviewer where available. Do this before granting Azure access.
+2. Configure [Azure workload federation](https://github.com/Azure/artifact-signing-action/blob/main/docs/OIDC.md) for the environment. Use issuer `https://token.actions.githubusercontent.com`, audience `api://AzureADTokenExchange` and subject `repo:Trckxy/-RoCore:environment:windows-signing` (match GitHub casing). Grant the application only **Artifact Signing Certificate Profile Signer** on the chosen profile.
+3. Set these GitHub environment variables under **windows-signing**.
+
+| Variable | Value |
+| --- | --- |
+| AZURE_CLIENT_ID | Application client ID |
+| AZURE_TENANT_ID | Directory ID |
+| AZURE_SUBSCRIPTION_ID | Subscription ID |
+| SIGNING_ENDPOINT | Regional service URL copied from the signing account |
+| SIGNING_ACCOUNT | Signing account name |
+| SIGNING_PROFILE | Public Trust certificate profile name |
+| SIGNING_PUBLISHER | Exact certificate subject simple name, including case |
+
+4. Review the main commit. In Actions → Renderer tests → Run workflow, select main and enable signing. The signing job receives the two tested executables from that run. Both must pass Windows signature, publisher and timestamp checks before either signed artifact uploads. The job logs the final SHA-256 hashes. Failed signing leaves only the unsigned build outputs.
+
+Signing identifies the publisher and protects file integrity. Chrome or Windows may still warn about a signed download.

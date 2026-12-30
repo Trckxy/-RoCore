@@ -1,5 +1,13 @@
 name: Renderer tests
-on: [push, pull_request, workflow_dispatch]
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      sign:
+        type: boolean
+        description: Sign both tested Windows executables with Azure
+        default: false
 permissions:
   contents: read
 jobs:
@@ -32,7 +40,7 @@ jobs:
           Copy-Item tests/LogPerf.cs.txt (Join-Path $test 'Program.cs')
           dotnet run --project $test -c Release
       - name: Build trimmed reference for startup comparison
-        if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[startup]')
+        if: (github.event_name == 'workflow_dispatch' && !inputs.sign) || contains(github.event.head_commit.message, '[startup]')
         run: dotnet publish -c Release -p:ToolsBuild=true -r win-x64 --self-contained true -p:PublishAot=false -p:PublishSingleFile=true -o reference
       - name: Publish no-menu launcher
         run: dotnet publish -c Release -r win-x64 --self-contained true -p:PublishAot=true -o launcher -warnaserror
@@ -231,14 +239,102 @@ jobs:
           } finally {
             Remove-Item -LiteralPath $link -ErrorAction SilentlyContinue
           }
+      - name: Confirm unsigned build inputs and test Windows signature detection
+        shell: pwsh
+        run: |
+          foreach ($file in 'launcher/RoCore.exe','publish/RoCoreTools.exe') {
+            if ((Get-AuthenticodeSignature -LiteralPath $file).Status -ne 'NotSigned') { throw "Unexpected signature status for $file" }
+          }
+          $known = Get-AuthenticodeSignature -LiteralPath "$env:WINDIR\System32\kernel32.dll"
+          if ($known.Status -ne 'Valid' -or !$known.SignerCertificate) { throw 'Windows signature check failed' }
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         with:
-          name: RoCore-win-x64
+          name: RoCore-win-x64-unsigned
           if-no-files-found: error
           path: launcher/RoCore.exe
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         with:
-          name: RoCoreTools-win-x64
+          name: RoCoreTools-win-x64-unsigned
           if-no-files-found: error
           path: publish/RoCoreTools.exe
 
+
+  sign:
+    if: github.event_name == 'workflow_dispatch' && inputs.sign && github.ref == 'refs/heads/main' && github.repository == 'Trckxy/-RoCore'
+    needs: renderer
+    runs-on: windows-2025
+    environment: windows-signing
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Require signing configuration
+        shell: pwsh
+        env:
+          CLIENT: ${{ vars.AZURE_CLIENT_ID }}
+          TENANT: ${{ vars.AZURE_TENANT_ID }}
+          SUBSCRIPTION: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+          ENDPOINT: ${{ vars.SIGNING_ENDPOINT }}
+          ACCOUNT: ${{ vars.SIGNING_ACCOUNT }}
+          PROFILE: ${{ vars.SIGNING_PROFILE }}
+          PUBLISHER: ${{ vars.SIGNING_PUBLISHER }}
+        run: |
+          foreach ($name in 'CLIENT','TENANT','SUBSCRIPTION','ENDPOINT','ACCOUNT','PROFILE','PUBLISHER') {
+            if ([string]::IsNullOrWhiteSpace([Environment]::GetEnvironmentVariable($name))) { throw "Missing signing configuration for $name" }
+          }
+          if ($env:ENDPOINT -notmatch '^https://[a-z0-9-]+\.codesigning\.azure\.net/?$') { throw 'Invalid signing endpoint' }
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0
+        with:
+          name: RoCore-win-x64-unsigned
+          path: inputs/RoCore
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0
+        with:
+          name: RoCoreTools-win-x64-unsigned
+          path: inputs/RoCoreTools
+      - name: Stage only the two tested executables
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory signed | Out-Null
+          foreach ($name in 'RoCore','RoCoreTools') {
+            Copy-Item -LiteralPath "inputs/$name/$name.exe" -Destination "signed/$name.exe"
+          }
+      - uses: azure/login@514eba5804f0f7e4d1ff10eb33856fe14bc5f3f2
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      - uses: azure/artifact-signing-action@b443cf8ea4124818d2ea9f043cba29fc3ec47b16
+        with:
+          endpoint: ${{ vars.SIGNING_ENDPOINT }}
+          signing-account-name: ${{ vars.SIGNING_ACCOUNT }}
+          certificate-profile-name: ${{ vars.SIGNING_PROFILE }}
+          files: |-
+            ${{ github.workspace }}\signed\RoCore.exe
+            ${{ github.workspace }}\signed\RoCoreTools.exe
+          file-digest: SHA256
+          timestamp-rfc3161: http://timestamp.acs.microsoft.com
+          timestamp-digest: SHA256
+          cache-dependencies: false
+      - name: Require trusted Authenticode signatures, timestamps and expected publisher
+        shell: pwsh
+        env:
+          PUBLISHER: ${{ vars.SIGNING_PUBLISHER }}
+        run: |
+          foreach ($file in 'signed/RoCore.exe','signed/RoCoreTools.exe') {
+            $sig = Get-AuthenticodeSignature -LiteralPath $file
+            if ($sig.Status -ne 'Valid' -or $sig.SignatureType -ne 'Authenticode' -or !$sig.TimeStamperCertificate) {
+              throw "Missing or invalid timestamped signature for $file"
+            }
+            if ($sig.SignerCertificate.GetNameInfo('SimpleName', $false) -cne $env:PUBLISHER) { throw "Unexpected publisher for $file" }
+            Get-FileHash -LiteralPath $file -Algorithm SHA256 | Format-List
+          }
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: RoCore-win-x64-signed
+          if-no-files-found: error
+          path: signed/RoCore.exe
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: RoCoreTools-win-x64-signed
+          if-no-files-found: error
+          path: signed/RoCoreTools.exe
