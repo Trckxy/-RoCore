@@ -62,7 +62,7 @@ internal static class Launcher
         {
             const uint queryLimitedInformation = 0x1000;
             using var player = OpenProcess(queryLimitedInformation, 0, id);
-            if (player.IsInvalid || !IsPlayer(player, id) || !StillOwned(window, id))
+            if (player.IsInvalid || !IsPlayer(player) || !StillOwned(window, id))
                 return Resume.Missing;
             const int restore = 9;
             bool minimized = IsIconic(window) != 0;
@@ -82,18 +82,22 @@ internal static class Launcher
         }
     }
 
-    private static bool IsPlayer(SafeProcessHandle player, uint id)
+    private static bool IsPlayer(SafeProcessHandle player)
     {
         Span<char> path = stackalloc char[512];
         int size = path.Length;
-        if (QueryFullProcessImageNameW(player, 0, ref MemoryMarshal.GetReference(path), ref size) != 0)
-            return Path.GetFileName(path[..size]).Equals("RobloxPlayerBeta.exe", StringComparison.OrdinalIgnoreCase);
+        if (QueryFullProcessImageNameW(player, 0, ref MemoryMarshal.GetReference(path), ref size) == 0)
+        {
+            const int insufficientBuffer = 122;
+            if (Marshal.GetLastPInvokeError() != insufficientBuffer) return false;
 
-        const int insufficientBuffer = 122;
-        if (Marshal.GetLastPInvokeError() != insufficientBuffer) return false;
-        // Keep compatibility with installations under a very long path.
-        using var fallback = Process.GetProcessById((int)id);
-        return fallback.ProcessName.Equals("RobloxPlayerBeta", StringComparison.OrdinalIgnoreCase);
+            // Use the same process handle for paths that need a larger buffer.
+            path = new char[32768];
+            size = path.Length;
+            if (QueryFullProcessImageNameW(player, 0, ref MemoryMarshal.GetReference(path), ref size) == 0)
+                return false;
+        }
+        return Path.GetFileName(path[..size]).Equals("RobloxPlayerBeta.exe", StringComparison.OrdinalIgnoreCase);
     }
 
     private static bool StillOwned(nint window, uint id) =>
