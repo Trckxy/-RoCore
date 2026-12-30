@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 
@@ -12,12 +13,13 @@ try
         CheckRenderer();
         while (true)
         {
-            Console.WriteLine("\n1  Check again\n2  Change renderer\n3  Compare FPS from CSVs\n4  Measure Roblox CPU usage");
+            Console.WriteLine("\n1  Check again\n2  Change renderer\n3  Compare FPS from CSVs\n4  Measure Roblox CPU usage\n5  Check saved LOD and MSAA");
             Console.Write("Choose a number or press Enter to exit: ");
             string? choice = Console.ReadLine()?.Trim();
             if (string.IsNullOrEmpty(choice)) { interactive = false; return 0; }
             if (choice == "1") { CheckRenderer(); continue; }
             if (choice == "4") return CpuTest.Run();
+            if (choice == "5") return ShowRunningSettings();
             if (choice == "3")
             {
                 string? first = Prompt("Baseline CSV");
@@ -26,7 +28,7 @@ try
                 if (string.IsNullOrEmpty(second)) continue;
                 return Capture.Compare(first, second);
             }
-            if (choice != "2") { Console.WriteLine("Choose 1 through 4."); continue; }
+            if (choice != "2") { Console.WriteLine("Choose 1 through 5."); continue; }
 
             Console.WriteLine("\n1  Automatic (remove preferences)\n2  DirectX 11\n3  Vulkan (experimental)\n4  OpenGL (experimental)");
             Console.Write("Renderer number or Enter to go back: ");
@@ -47,9 +49,11 @@ try
     }
     if (args.Length == 1 && args[0] == "cpu") return CpuTest.Run();
     if (args.Length == 1 && args[0] == "status") return Renderer.Status();
+    if (args.Length == 1 && args[0] == "settings") return ShowRunningSettings();
+    if (args.Length == 2 && args[0] == "settings") return ShowSavedSettings(Path.GetFullPath(args[1]));
     if (args.Length == 3 && args[0] == "compare") return Capture.Compare(args[1], args[2]);
     if (args.Length != 2)
-        throw new ArgumentException("Usage: RoCoreTools cpu | RoCoreTools status | RoCoreTools compare <baseline.csv> <trial.csv> | RoCoreTools <auto|d3d11|vulkan|opengl> <ClientAppSettings.json path>");
+        throw new ArgumentException("Usage: RoCoreTools cpu | RoCoreTools status | RoCoreTools settings [<ClientAppSettings.json path>] | RoCoreTools compare <baseline.csv> <trial.csv> | RoCoreTools <auto|d3d11|vulkan|opengl> <ClientAppSettings.json path>");
     return Apply(args[0], Path.GetFullPath(args[1]));
 }
 catch (Exception ex)
@@ -79,6 +83,77 @@ static string? Prompt(string label)
 {
     Console.Write($"{label} path or Enter to go back: ");
     return Console.ReadLine()?.Trim().Trim('"');
+}
+
+static int ShowRunningSettings()
+{
+    var players = Process.GetProcessesByName("RobloxPlayerBeta");
+    if (players.Length != 1)
+    {
+        foreach (var player in players) player.Dispose();
+        throw new InvalidOperationException("Open exactly one desktop Roblox Player, or give the full ClientAppSettings.json path.");
+    }
+
+    using var running = players[0];
+    using var module = running.MainModule;
+    string? executable = module?.FileName;
+    if (executable == null || running.HasExited)
+        throw new InvalidOperationException("Could not identify the running Player. Give the full ClientAppSettings.json path.");
+    string? folder = Path.GetDirectoryName(executable);
+    if (folder == null)
+        throw new InvalidOperationException("Could not locate the running Player's folder.");
+    return ShowSavedSettings(Path.Combine(folder, "ClientSettings", "ClientAppSettings.json"), running.StartTime.ToUniversalTime());
+}
+
+static int ShowSavedSettings(string path, DateTime? startedUtc = null)
+{
+    if (!Path.GetFileName(path).Equals("ClientAppSettings.json", StringComparison.OrdinalIgnoreCase))
+        throw new ArgumentException("Expected ClientAppSettings.json");
+
+    Console.WriteLine($"Saved graphics requests in {path}");
+    FileStream file;
+    try { file = File.Open(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete); }
+    catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
+    {
+        Console.WriteLine("No local settings file at this path.");
+        return 0;
+    }
+
+    using (file)
+    {
+        const int maxSettingsBytes = 256 * 1024;
+        if (file.Length > maxSettingsBytes)
+            throw new InvalidDataException("Settings file is too large to inspect.");
+        using var document = JsonDocument.Parse(file, new JsonDocumentOptions { AllowDuplicateProperties = false });
+        var settings = document.RootElement;
+        if (settings.ValueKind != JsonValueKind.Object)
+            throw new InvalidDataException("Expected JSON object.");
+        ReadOnlySpan<string> flags =
+        [
+            "DFIntCSGLevelOfDetailSwitchingDistance",
+            "DFIntCSGLevelOfDetailSwitchingDistanceL12",
+            "DFIntCSGLevelOfDetailSwitchingDistanceL23",
+            "DFIntCSGLevelOfDetailSwitchingDistanceL34",
+            "FIntDebugForceMSAASamples"
+        ];
+        foreach (string flag in flags)
+        {
+            string result = "unset";
+            if (settings.TryGetProperty(flag, out var property))
+            {
+                int value = 0;
+                bool valid = property.ValueKind == JsonValueKind.String
+                    ? int.TryParse(property.GetString(), NumberStyles.Integer, CultureInfo.InvariantCulture, out value)
+                    : property.ValueKind == JsonValueKind.Number && property.TryGetInt32(out value);
+                result = valid ? value.ToString(CultureInfo.InvariantCulture) : "invalid integer";
+            }
+            Console.WriteLine($"{flag} = {result}");
+        }
+    }
+    if (startedUtc is DateTime started && File.GetLastWriteTimeUtc(path) >= started)
+        Console.WriteLine("The file changed at or after Player startup. Restart Roblox before testing.");
+    Console.WriteLine("These are values saved on disk. The running client may use different settings.");
+    return 0;
 }
 
 static int Apply(string mode, string path)

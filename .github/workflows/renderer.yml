@@ -116,6 +116,26 @@ jobs:
             Write-Host "PASS $($preset.Key) preset survives renderer changes"
           }
           $path = Join-Path $dir 'new folder\ClientAppSettings.json'
+          $path = Join-Path $dir 'settings check\ClientAppSettings.json'
+          $report = & .\publish\RoCoreTools.exe settings $path
+          if ($LASTEXITCODE -ne 0 -or $report -notcontains 'No local settings file at this path.' -or (Test-Path $path)) {
+            throw 'Missing settings check created a file or failed'
+          }
+          New-Item -ItemType Directory (Split-Path $path) | Out-Null
+          '{"DFIntCSGLevelOfDetailSwitchingDistance":200,"DFIntCSGLevelOfDetailSwitchingDistanceL12":"300","FIntDebugForceMSAASamples":"2","OtherFlag":"marker-do-not-print"}' | Set-Content $path
+          $originalHash = (Get-FileHash $path).Hash
+          $report = & .\publish\RoCoreTools.exe settings $path
+          if ($LASTEXITCODE -ne 0 -or $report -notcontains 'DFIntCSGLevelOfDetailSwitchingDistance = 200' -or $report -notcontains 'DFIntCSGLevelOfDetailSwitchingDistanceL12 = 300' -or $report -notcontains 'FIntDebugForceMSAASamples = 2' -or ($report -match 'marker-do-not-print') -or (Get-FileHash $path).Hash -ne $originalHash) {
+            throw 'Saved settings report was inaccurate or modified the file'
+          }
+          '{"FIntDebugForceMSAASamples":"bad"}' | Set-Content $path
+          $report = & .\publish\RoCoreTools.exe settings $path
+          if ($LASTEXITCODE -ne 0 -or $report -notcontains 'FIntDebugForceMSAASamples = invalid integer') { throw 'Invalid setting hidden' }
+          '{"FIntDebugForceMSAASamples":"2","FIntDebugForceMSAASamples":"4"}' | Set-Content $path
+          & .\publish\RoCoreTools.exe settings $path
+          if ($LASTEXITCODE -ne 1) { throw 'Duplicate settings accepted' }
+          Write-Host 'PASS read-only saved settings report'
+          $path = Join-Path $dir 'new folder\ClientAppSettings.json'
           $menu = ' ' | & .\publish\RoCoreTools.exe
           if ($LASTEXITCODE -ne 0 -or !($menu -match 'RoCore Tools')) { throw 'Menu failure' }
           $invalid = @('[]', 'null', '{"a":1,"a":2}', '{"nested":{"a":1,"a":2}}', '{"a":')
@@ -243,6 +263,14 @@ jobs:
                 $window.Refresh()
               }
               if ($window.MainWindowTitle -ne 'Roblox') { throw 'Missing stand-in window' }
+              $liveSettings = Join-Path $output 'ClientSettings'
+              New-Item -ItemType Directory -Path $liveSettings | Out-Null
+              '{"FIntDebugForceMSAASamples":"2"}' | Set-Content (Join-Path $liveSettings 'ClientAppSettings.json')
+              $report = & .\publish\RoCoreTools.exe settings
+              if ($LASTEXITCODE -ne 0 -or $report -notcontains 'FIntDebugForceMSAASamples = 2' -or !($report -match 'Restart Roblox before testing')) {
+                throw 'Running Player settings were not identified'
+              }
+              Write-Host 'PASS saved settings found beside the running Player'
               Add-Type -TypeDefinition 'using System; using System.Runtime.InteropServices; public class ViewState { [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern IntPtr FindWindow(IntPtr cls, string name); [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr hwnd); }'
               if (![ViewState]::IsIconic($window.MainWindowHandle)) { throw 'Expected minimized window' }
               $other = Join-Path $output 'OtherApp.exe'
