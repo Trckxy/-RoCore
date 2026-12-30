@@ -20,7 +20,11 @@ jobs:
           Copy-Item Renderer.cs $test
           Copy-Item tests/Fixtures.cs.txt (Join-Path $test 'Program.cs')
           dotnet run --project $test -c Release
-      - run: dotnet publish -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -o publish
+      - name: Build trimmed reference for startup comparison
+        if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[startup]')
+        run: dotnet publish -c Release -r win-x64 --self-contained true -p:PublishAot=false -p:PublishSingleFile=true -o reference
+      - name: Publish Windows x64 native executable
+        run: dotnet publish -c Release -r win-x64 --self-contained true -p:PublishAot=true -o publish -warnaserror
       - name: Test renderer preferences
         shell: pwsh
         run: |
@@ -96,8 +100,42 @@ jobs:
           Add-Content $second 'RobloxPlayerBeta.exe,3,4,8'
           & .\publish\RoCore.exe compare $first $second
           if ($LASTEXITCODE -ne 1) { throw 'Mixed swap chains accepted' }
-          $times = 1..7 | ForEach-Object { (Measure-Command { Apply vulkan }).TotalMilliseconds }
-          Write-Host "Median unchanged launch ms (7 runs): $(($times | Sort-Object)[3])"
+          $locked = [IO.File]::Open($path, 'Open', 'Read', 'None')
+          try {
+            & .\publish\RoCore.exe auto $path
+            if ($LASTEXITCODE -ne 1) { throw 'Locked file accepted' }
+          } finally { $locked.Dispose() }
+          if ((Get-FileHash $path).Hash -ne $before) { throw 'File changed during failed edit' }
+          $status = '1' | & .\publish\RoCore.exe
+          if ($LASTEXITCODE -ne 2 -or !($status -match 'Unknown renderer')) { throw 'Missing-log status failed' }
+          $cancel = @('4','') | & .\publish\RoCore.exe 2>&1
+          if ($LASTEXITCODE -ne 1 -or !($cancel -match 'No desktop Player found')) { throw 'Unexpected installation detection' }
+          $native = '.\publish\RoCore.exe'
+          $reference = '.\reference\RoCore.exe'
+          function Measure-Launch($exe) {
+            $watch = [Diagnostics.Stopwatch]::StartNew()
+            $message = & $exe vulkan $path
+            $watch.Stop()
+            if ($LASTEXITCODE -ne 0 -or !($message -match 'No files changed')) { throw 'Unexpected write in timing test' }
+            $watch.Elapsed.TotalMilliseconds
+          }
+          if (Test-Path $reference) {
+            $null = Measure-Launch $reference
+            $null = Measure-Launch $native
+            $samples = @{}
+            $samples[$reference] = @()
+            $samples[$native] = @()
+            foreach ($i in 1..20) {
+              $order = if ($i % 2) { $native,$reference } else { $reference,$native }
+              foreach ($exe in $order) { $samples[$exe] += (Measure-Launch $exe) }
+            }
+            foreach ($exe in @($native,$reference)) {
+              $sorted = $samples[$exe] | Sort-Object
+              $median = ($sorted[9]+$sorted[10])/2
+              Write-Host "Launch $exe median ms $median p95 ms $($sorted[18]) bytes $((Get-Item $exe).Length)"
+            }
+          }
+          if ((Get-FileHash $path).Hash -ne $before) { throw 'Timing test changed settings' }
           Get-FileHash .\publish\RoCore.exe -Algorithm SHA256 | Format-List
           exit 0
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
