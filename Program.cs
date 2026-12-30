@@ -305,7 +305,7 @@ static bool MatchesSettings(string path, ReadOnlySpan<byte> original)
     {
         int length = Math.Min(original.Length, buffer.Length);
         var chunk = buffer[..length];
-        if (input.ReadAtLeast(chunk, length, throwIfEndOfStream: false) != length ||
+        if (input.ReadAtLeast(chunk, length, false) != length ||
             !chunk.SequenceEqual(original[..length]))
             return false;
         original = original[length..];
