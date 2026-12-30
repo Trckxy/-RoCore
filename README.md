@@ -1,4 +1,4 @@
-# RoCore | Smart Renderer
+# RoCore 0.2.0 | Smart Renderer
 
 A small Windows x64 experiment for Roblox desktop Player. RoCore requests a renderer, checks for hints in the latest Player log and exits. It does not measure live FPS, run a service or change graphics quality. A preference can be ignored. No FPS gain has been established.
 
@@ -36,6 +36,6 @@ FPS equals the count of measured intervals divided by total seconds. The 99th pe
 
 Use the actual settings path. A missing file is created when applying a specific preference. Exit codes are 0 for success, 1 for errors and 2 for unknown log evidence. Status checks up to 5,000 lines for graphics markers and never prints raw logs. A marker can reflect initialization before a fallback.
 
-Build with the .NET 8 SDK using `dotnet build -c Release`. CI tests discovery and logs with synthetic fixtures and exercises the published executable against temporary files. CI launch timings measure RoCore on the runner, independent of Roblox load times.
+Build with the .NET 10 SDK using `dotnet build -c Release`. CI tests discovery and logs with synthetic fixtures and exercises the published executable against temporary files. CI launch timings measure RoCore on the runner, independent of Roblox load times.
 
 [Roblox FastFlag allowlist](https://devforum.roblox.com/t/allowlist-for-local-client-configuration-via-fast-flags/3966569) · [Player log locations](https://en.help.roblox.com/hc/en-us/articles/360016022492-How-to-Retrieve-Roblox-Studio-Logs)

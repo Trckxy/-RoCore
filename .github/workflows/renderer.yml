@@ -9,13 +9,13 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
       - uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1
         with:
-          dotnet-version: '8.0.x'
+          dotnet-version: '10.0.x'
       - run: dotnet build -c Release -warnaserror
       - name: Test target discovery and log interpretation with fixtures
         shell: pwsh
         run: |
           $test = Join-Path $env:RUNNER_TEMP 'RendererTests'
-          dotnet new console --no-restore --framework net8.0 -o $test
+          dotnet new console --no-restore --framework net10.0 -o $test
           if ($LASTEXITCODE) { throw "Test project creation failed" }
           Copy-Item Renderer.cs $test
           Copy-Item tests/Fixtures.cs.txt (Join-Path $test 'Program.cs')
@@ -67,7 +67,7 @@ jobs:
           if (!(Test-Path $path)) { throw "Missing new file" }
           $menu = ' ' | & .\publish\RoCore.exe
           if ($LASTEXITCODE -ne 0 -or !($menu -match 'Smart Renderer')) { throw 'Menu failure' }
-          $invalid = @('[]', 'null', '{"a":1,"a":2}', '{"a":')
+          $invalid = @('[]', 'null', '{"a":1,"a":2}', '{"nested":{"a":1,"a":2}}', '{"a":')
           foreach ($bad in $invalid) {
             Set-Content $path $bad
             $before = (Get-FileHash $path).Hash
@@ -104,5 +104,5 @@ jobs:
         with:
           name: RoCore-win-x64
           if-no-files-found: error
-          path: publish/
+          path: publish/RoCore.exe
 

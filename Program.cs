@@ -91,7 +91,7 @@ static int Apply(string mode, string path)
     ReadOnlySpan<byte> json = original;
     if (json.StartsWith(System.Text.Encoding.UTF8.Preamble)) json = json[3..];
     JsonObject settings = exists
-        ? JsonNode.Parse(json) as JsonObject ?? throw new InvalidDataException("Expected JSON object")
+        ? JsonNode.Parse(json, documentOptions: new() { AllowDuplicateProperties = false }) as JsonObject ?? throw new InvalidDataException("Expected JSON object")
         : new();
     bool changed = false;
     foreach (string flag in flags)
