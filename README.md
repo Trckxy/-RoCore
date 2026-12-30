@@ -27,6 +27,8 @@ The **RoCore-graphics-presets** artifact in [Windows builds](https://github.com/
 3. Restart Roblox, confirm Task Manager still opens the same version folder and inspect ClientSettings/ClientAppSettings.json there to confirm the requested value is present. A saved value shows what was requested. Look for an observable difference in edge smoothing and compare the same route twice.
 4. Restore the prior value or remove the key if it was absent originally. Repeat your stock run before choosing a preset. A dip that still reaches the same FPS at the same interval remains open even if normal FPS improves.
 
+With Roblox open, choose **5** in RoCoreTools or run `RoCoreTools.exe settings`. The tool checks the settings file beside the one running desktop Player and prints the saved LOD and MSAA values. If Roblox is closed or the running executable cannot be identified, run `RoCoreTools.exe settings "<full path to ClientAppSettings.json>"` to inspect a specific file. A saved override is a request to Roblox. Use the same route and observe the effect before treating it as a performance change.
+
 ## Test CPU usage
 
 Open one desktop Roblox Player and wait for the scene to load. Open **RoCoreTools.exe** and choose **4**. This optional test works without renderer detection. You can also run `RoCoreTools.exe cpu`.

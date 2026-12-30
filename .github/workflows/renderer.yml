@@ -115,6 +115,1225 @@ jobs:
             }
             Write-Host "PASS $($preset.Key) preset survives renderer changes"
           }
+          $path = Join-Path $dir 'settings check\ClientAppSettings.json'
+          $result = & .\publish\RoCoreTools.exe settings $path
+          if ($LASTEXITCODE -ne 0 -or !($result -match 'No local settings file') -or (Test-Path $path)) {
+            throw 'Missing settings check created a file or failed'
+          }
+          New-Item -ItemType Directory (Split-Path $path) | Out-Null
+          '{"DFIntCSGLevelOfDetailSwitchingDistance":200,"DFIntCSGLevelOfDetailSwitchingDistanceL12":"300","FIntDebugForceMSAASamples":"2","OtherFlag":"marker-do-not-print"}' | Set-Content $path
+          $originalHash = (Get-FileHash $path).Hash
+          $result = & .\publish\RoCoreTools.exe settings $path
+          if ($LASTEXITCODE -ne 0 -or !($result -match 'Distance = 200          $path = Join-Path $dir 'new folder\ClientAppSettings.json'
+          $menu = ' ' | & .\publish\RoCoreTools.exe
+          if ($LASTEXITCODE -ne 0 -or !($menu -match 'RoCore Tools')) { throw 'Menu failure' }
+          $invalid = @('[]', 'null', '{"a":1,"a":2}', '{"nested":{"a":1,"a":2}}', '{"a":')
+          foreach ($bad in $invalid) {
+            Set-Content $path $bad
+            $before = (Get-FileHash $path).Hash
+            & .\publish\RoCoreTools.exe d3d11 $path
+            if ($LASTEXITCODE -ne 1 -or (Get-FileHash $path).Hash -ne $before) { throw "Invalid file changed" }
+          }
+          Set-Content $path '{"FFlagDebugGraphicsPreferVulkan":"False","nested":{"key":[1,true,null]}}'
+          Apply vulkan
+          $fixed = Get-Content $path -Raw | ConvertFrom-Json
+          if ($fixed.FFlagDebugGraphicsPreferVulkan -isnot [string] -or $fixed.FFlagDebugGraphicsPreferVulkan -cne 'True' -or $fixed.nested.key.Count -ne 3) { throw 'Type preservation failed' }
+          $before = (Get-FileHash $path).Hash
+          & .\publish\RoCoreTools.exe unknown $path
+          if ($LASTEXITCODE -ne 1 -or (Get-FileHash $path).Hash -ne $before) { throw 'Invalid choice accepted' }
+          & .\publish\RoCoreTools.exe auto (Join-Path $dir 'other.json')
+          if ($LASTEXITCODE -ne 1) { throw 'Unexpected filename accepted' }
+          $first = Join-Path $dir 'baseline.csv'
+          $second = Join-Path $dir 'trial.csv'
+          $header = 'Application,ProcessID,SwapChainAddress,MsBetweenPresents'
+          $a = @($header,'Other.exe,1,1,500','RobloxPlayerBeta.exe,2,2,NA') + (@('RobloxPlayerBeta.exe,2,2,5','RobloxPlayerBeta.exe,2,2,15') * 500)
+          $b = @($header) + (@('RobloxPlayerBeta.exe,3,3,8') * 1250)
+          $a | Set-Content $first
+          $b | Set-Content $second
+          $result = & .\publish\RoCoreTools.exe compare $first $second
+          $result | Write-Host
+          if ($LASTEXITCODE -ne 0 -or !($result -match '100.0 FPS  \|  p99 15.00') -or !($result -match '125.0 FPS') -or !($result -match '\+25.0%')) { throw 'Incorrect FPS or percentile' }
+          Add-Content $second 'RobloxPlayerBeta.exe,3,4,8'
+          & .\publish\RoCoreTools.exe compare $first $second
+          if ($LASTEXITCODE -ne 1) { throw 'Mixed swap chains accepted' }
+          $locked = [IO.File]::Open($path, 'Open', 'Read', 'None')
+          try {
+            & .\publish\RoCoreTools.exe auto $path
+            if ($LASTEXITCODE -ne 1) { throw 'Locked file accepted' }
+          } finally { $locked.Dispose() }
+          if ((Get-FileHash $path).Hash -ne $before) { throw 'File changed during failed edit' }
+          $status = @('1','') | & .\publish\RoCoreTools.exe
+          if ($LASTEXITCODE -ne 0 -or @($status -match 'Unknown renderer').Count -ne 2) { throw 'Missing-log status failed' }
+          if (!($menu -match 'Unknown renderer') -or ($menu -match 'OpenGL')) { throw 'Automatic check or menu failed' }
+          $back = @('2','','') | & .\publish\RoCoreTools.exe
+          if ($LASTEXITCODE -ne 0 -or !($back -match 'OpenGL') -or @($back -match 'Unknown renderer').Count -ne 1) { throw 'Back failed' }
+          $cancel = @('2','3') | & .\publish\RoCoreTools.exe 2>&1
+          if ($LASTEXITCODE -ne 1 -or !($cancel -match 'No desktop Player found')) { throw 'Unexpected installation detection' }
+          $cpu = '4' | & .\publish\RoCoreTools.exe 2>&1
+          if ($LASTEXITCODE -ne 1 -or !($cpu -match 'Open exactly one')) { throw 'Missing Player handling failed' }
+          $native = '.\publish\RoCoreTools.exe'
+          $reference = '.\reference\RoCoreTools.exe'
+          function Measure-Launch($exe) {
+            $watch = [Diagnostics.Stopwatch]::StartNew()
+            $message = & $exe vulkan $path
+            $watch.Stop()
+            if ($LASTEXITCODE -ne 0 -or !($message -match 'No files changed')) { throw 'Unexpected write in timing test' }
+            $watch.Elapsed.TotalMilliseconds
+          }
+          if (Test-Path $reference) {
+            $null = Measure-Launch $reference
+            $null = Measure-Launch $native
+            $samples = @{}
+            $samples[$reference] = @()
+            $samples[$native] = @()
+            foreach ($i in 1..20) {
+              $order = if ($i % 2) { $native,$reference } else { $reference,$native }
+              foreach ($exe in $order) { $samples[$exe] += (Measure-Launch $exe) }
+            }
+            foreach ($exe in @($native,$reference)) {
+              $sorted = $samples[$exe] | Sort-Object
+              $median = ($sorted[9]+$sorted[10])/2
+              Write-Host "Launch $exe median ms $median p95 ms $($sorted[18]) bytes $((Get-Item $exe).Length)"
+            }
+          }
+          if ((Get-FileHash $path).Hash -ne $before) { throw 'Timing test changed settings' }
+          Get-FileHash .\publish\RoCoreTools.exe -Algorithm SHA256 | Format-List
+          exit 0
+      - name: Publish Build 26 launcher for repeat activation timing
+        if: github.event_name == 'push' && contains(github.event.head_commit.message, '[launch-perf]')
+        shell: pwsh
+        run: |
+          $base = 'd1a4a0609fb42ad8f3071d564f3ef72b1a3c0f05'
+          git fetch --no-tags --depth=1 origin $base
+          if ($LASTEXITCODE) { throw 'Could not fetch launcher baseline' }
+          $reference = New-Item -ItemType Directory (Join-Path $env:RUNNER_TEMP 'launcher-reference')
+          foreach ($file in 'RoCore.csproj','Launcher.cs') {
+            git show "${base}:$file" | Set-Content (Join-Path $reference $file)
+            if ($LASTEXITCODE) { throw "Could not read baseline $file" }
+          }
+          dotnet publish (Join-Path $reference 'RoCore.csproj') -c Release -r win-x64 --self-contained true -p:PublishAot=true -o launcher-reference
+      - name: Test double-click launch with an isolated stand-in shortcut
+        shell: pwsh
+        timeout-minutes: 4
+        run: |
+          $exe = (Resolve-Path .\launcher\RoCore.exe).Path
+          $image = [IO.File]::ReadAllBytes($exe)
+          $pe = [BitConverter]::ToInt32($image, 0x3c)
+          if ([BitConverter]::ToUInt16($image, $pe + 92) -ne 2) { throw 'Expected Windows GUI subsystem' }
+          $fixture = Join-Path $env:RUNNER_TEMP 'window-fixture'
+          dotnet new winforms --no-restore -n RobloxPlayerBeta -o $fixture
+          if ($LASTEXITCODE) { throw 'Fixture creation failed' }
+          @'
+          using System.Windows.Forms;
+          Application.Run(args.Length == 0
+              ? new Form { Text = "Roblox", WindowState = FormWindowState.Minimized }
+              : new Form { Text = "Roblox", TopMost = true });
+          '@ | Set-Content (Join-Path $fixture 'Program.cs')
+          $output = Join-Path $env:RUNNER_TEMP 'window-output'
+          dotnet build $fixture -c Release -o $output
+          if ($LASTEXITCODE) { throw 'Fixture build failed' }
+          $folder = Join-Path ([Environment]::GetFolderPath('Programs')) 'Roblox'
+          $link = Join-Path $folder 'Roblox Player.lnk'
+          if (Test-Path $link) { throw 'Refusing to replace an existing shortcut' }
+          $commonFolder = Join-Path ([Environment]::GetFolderPath('CommonPrograms')) 'Roblox'
+          $commonLink = Join-Path $commonFolder 'Roblox Player.lnk'
+          if (Test-Path $commonLink) { throw 'Refusing to replace a shared shortcut' }
+          New-Item -Force -ItemType Directory $folder,$commonFolder | Out-Null
+          $target = Join-Path $env:RUNNER_TEMP 'launch check\ClientAppSettings.json'
+          try {
+            $shortcut = (New-Object -ComObject WScript.Shell).CreateShortcut($link)
+            $shortcut.TargetPath = (Resolve-Path .\publish\RoCoreTools.exe).Path
+            $shortcut.Arguments = 'd3d11 "' + $target + '"'
+            $shortcut.Save()
+            $window = Start-Process (Join-Path $output 'RobloxPlayerBeta.exe') -PassThru
+            try {
+              for ($i=0; $i -lt 100 -and $window.MainWindowHandle -eq 0; $i++) {
+                Start-Sleep -Milliseconds 100
+                $window.Refresh()
+              }
+              if ($window.MainWindowTitle -ne 'Roblox') { throw 'Missing stand-in window' }
+              Add-Type -TypeDefinition 'using System; using System.Runtime.InteropServices; public class ViewState { [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern IntPtr FindWindow(IntPtr cls, string name); [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr hwnd); }'
+              if (![ViewState]::IsIconic($window.MainWindowHandle)) { throw 'Expected minimized window' }
+              $other = Join-Path $output 'OtherApp.exe'
+              Copy-Item (Join-Path $output 'RobloxPlayerBeta.exe') $other
+              $decoy = Start-Process $other -ArgumentList 'decoy' -PassThru
+              try {
+                for ($i=0; $i -lt 100; $i++) {
+                  Start-Sleep -Milliseconds 100
+                  $decoy.Refresh()
+                  if ($decoy.MainWindowHandle -ne 0 -and [ViewState]::FindWindow([IntPtr]::Zero,'Roblox') -eq $decoy.MainWindowHandle) { break }
+                }
+                if ($i -eq 100) { throw 'Same-title fixture did not come first' }
+                $resume = Start-Process -FilePath $exe -PassThru
+                if (!$resume.WaitForExit(10000) -or $resume.ExitCode -ne 0) { throw 'Resume failed' }
+              } finally {
+                if (!$decoy.HasExited) { $decoy.Kill(); $decoy.WaitForExit() }
+              }
+              Start-Sleep -Milliseconds 500
+              if ([ViewState]::IsIconic($window.MainWindowHandle)) { throw 'Window stayed minimized' }
+              if (Test-Path $target) { throw 'Shortcut ran during resume' }
+              Write-Host 'PASS restored window without starting shortcut'
+              $again = Start-Process -FilePath $exe -PassThru
+              if (!$again.WaitForExit(10000) -or $again.ExitCode -ne 0) { throw 'Repeat activation failed' }
+              Start-Sleep -Milliseconds 500
+              if ([ViewState]::IsIconic($window.MainWindowHandle) -or (Test-Path $target)) { throw 'Repeat activation changed the window or launched a shortcut' }
+              Write-Host 'PASS running Player remains open on repeat activation'
+              if (Test-Path .\launcher-reference\RoCore.exe) {
+                $paths = (Resolve-Path .\launcher-reference\RoCore.exe).Path,$exe
+                $times = @(@(),@())
+                for ($iteration = -2; $iteration -lt 20; $iteration++) {
+                  foreach ($offset in 0,1) {
+                    $variant = ($iteration + $offset + 2) % 2
+                    $watch = [Diagnostics.Stopwatch]::StartNew()
+                    $repeat = Start-Process -FilePath $paths[$variant] -PassThru
+                    if (!$repeat.WaitForExit(10000) -or $repeat.ExitCode -ne 0) { throw 'Timed activation failed' }
+                    $watch.Stop()
+                    $repeat.Dispose()
+                    if ($iteration -ge 0) { $times[$variant] += $watch.Elapsed.TotalMilliseconds }
+                  }
+                }
+                if (Test-Path $target) { throw 'Timed activation started a shortcut' }
+                foreach ($variant in 0,1) {
+                  $sorted = $times[$variant] | Sort-Object
+                  $label = @('Build 26','Current')[$variant]
+                  Write-Host "Repeat activation $label median ms $(($sorted[9]+$sorted[10])/2) p95 ms $($sorted[18]) bytes $((Get-Item $paths[$variant]).Length)"
+                }
+              }
+            } finally {
+              if (!$window.HasExited) { $window.Kill(); $window.WaitForExit() }
+            }
+            $p = Start-Process -FilePath $exe -PassThru
+            if (!$p.WaitForExit(15000) -or $p.ExitCode -ne 0) { throw 'Launcher failed to exit' }
+            for ($i = 0; $i -lt 100 -and !(Test-Path $target); $i++) { Start-Sleep -Milliseconds 100 }
+            if (!(Test-Path $target)) { throw 'Stand-in did not run' }
+            if ((Get-Content $target -Raw | ConvertFrom-Json).FFlagDebugGraphicsPreferD3D11 -ne $true) { throw 'Shortcut arguments lost' }
+            Move-Item -LiteralPath $link -Destination $commonLink
+            Remove-Item -LiteralPath $target
+            $shared = Start-Process -FilePath $exe -PassThru
+            if (!$shared.WaitForExit(15000) -or $shared.ExitCode -ne 0) { throw 'Shared shortcut launcher failed' }
+            for ($i=0; $i -lt 100 -and !(Test-Path $target); $i++) { Start-Sleep -Milliseconds 100 }
+            if (!(Test-Path $target) -or (Get-Content $target -Raw | ConvertFrom-Json).FFlagDebugGraphicsPreferD3D11 -ne $true) {
+              throw 'Shared shortcut did not apply the fixture settings'
+            }
+            Write-Host 'PASS shared shortcut opens when the user shortcut is absent'
+            Get-FileHash $exe -Algorithm SHA256 | Format-List
+          } finally {
+            Remove-Item -LiteralPath $link,$commonLink -ErrorAction SilentlyContinue
+          }
+      - name: Confirm unsigned build inputs and test Windows signature detection
+        shell: pwsh
+        run: |
+          foreach ($file in 'launcher/RoCore.exe','publish/RoCoreTools.exe') {
+            if ((Get-AuthenticodeSignature -LiteralPath $file).Status -ne 'NotSigned') { throw "Unexpected signature status for $file" }
+          }
+          $known = Get-AuthenticodeSignature -LiteralPath "$env:WINDIR\System32\kernel32.dll"
+          if ($known.Status -ne 'Valid' -or !$known.SignerCertificate) { throw 'Windows signature check failed' }
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: RoCore-win-x64-unsigned
+          if-no-files-found: error
+          path: launcher/RoCore.exe
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: RoCoreTools-win-x64-unsigned
+          if-no-files-found: error
+          path: publish/RoCoreTools.exe
+
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: RoCore-graphics-presets
+          if-no-files-found: error
+          path: presets/**/ClientAppSettings.json
+
+  sign:
+    if: github.event_name == 'workflow_dispatch' && inputs.sign && github.ref == 'refs/heads/main' && github.repository == 'Trckxy/-RoCore'
+    needs: renderer
+    runs-on: windows-2025
+    environment: windows-signing
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Require signing configuration
+        shell: pwsh
+        env:
+          CLIENT: ${{ vars.AZURE_CLIENT_ID }}
+          TENANT: ${{ vars.AZURE_TENANT_ID }}
+          SUBSCRIPTION: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+          ENDPOINT: ${{ vars.SIGNING_ENDPOINT }}
+          ACCOUNT: ${{ vars.SIGNING_ACCOUNT }}
+          PROFILE: ${{ vars.SIGNING_PROFILE }}
+          PUBLISHER: ${{ vars.SIGNING_PUBLISHER }}
+        run: |
+          foreach ($name in 'CLIENT','TENANT','SUBSCRIPTION','ENDPOINT','ACCOUNT','PROFILE','PUBLISHER') {
+            if ([string]::IsNullOrWhiteSpace([Environment]::GetEnvironmentVariable($name))) { throw "Missing signing configuration for $name" }
+          }
+          if ($env:ENDPOINT -notmatch '^https://[a-z0-9-]+\.codesigning\.azure\.net/?$') { throw 'Invalid signing endpoint' }
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0
+        with:
+          name: RoCore-win-x64-unsigned
+          path: inputs/RoCore
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0
+        with:
+          name: RoCoreTools-win-x64-unsigned
+          path: inputs/RoCoreTools
+      - name: Stage only the two tested executables
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory signed | Out-Null
+          foreach ($name in 'RoCore','RoCoreTools') {
+            Copy-Item -LiteralPath "inputs/$name/$name.exe" -Destination "signed/$name.exe"
+          }
+      - uses: azure/login@514eba5804f0f7e4d1ff10eb33856fe14bc5f3f2
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      - uses: azure/artifact-signing-action@b443cf8ea4124818d2ea9f043cba29fc3ec47b16
+        with:
+          endpoint: ${{ vars.SIGNING_ENDPOINT }}
+          signing-account-name: ${{ vars.SIGNING_ACCOUNT }}
+          certificate-profile-name: ${{ vars.SIGNING_PROFILE }}
+          files: |-
+            ${{ github.workspace }}\signed\RoCore.exe
+            ${{ github.workspace }}\signed\RoCoreTools.exe
+          file-digest: SHA256
+          timestamp-rfc3161: http://timestamp.acs.microsoft.com
+          timestamp-digest: SHA256
+          cache-dependencies: false
+      - name: Require trusted Authenticode signatures, timestamps and expected publisher
+        shell: pwsh
+        env:
+          PUBLISHER: ${{ vars.SIGNING_PUBLISHER }}
+        run: |
+          foreach ($file in 'signed/RoCore.exe','signed/RoCoreTools.exe') {
+            $sig = Get-AuthenticodeSignature -LiteralPath $file
+            if ($sig.Status -ne 'Valid' -or $sig.SignatureType -ne 'Authenticode' -or !$sig.TimeStamperCertificate) {
+              throw "Missing or invalid timestamped signature for $file"
+            }
+            if ($sig.SignerCertificate.GetNameInfo('SimpleName', $false) -cne $env:PUBLISHER) { throw "Unexpected publisher for $file" }
+            Get-FileHash -LiteralPath $file -Algorithm SHA256 | Format-List
+          }
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: RoCore-win-x64-signed
+          if-no-files-found: error
+          path: signed/RoCore.exe
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: RoCoreTools-win-x64-signed
+          if-no-files-found: error
+          path: signed/RoCoreTools.exe
+) -or !($result -match 'L12 = 300          $path = Join-Path $dir 'new folder\ClientAppSettings.json'
+          $menu = ' ' | & .\publish\RoCoreTools.exe
+          if ($LASTEXITCODE -ne 0 -or !($menu -match 'RoCore Tools')) { throw 'Menu failure' }
+          $invalid = @('[]', 'null', '{"a":1,"a":2}', '{"nested":{"a":1,"a":2}}', '{"a":')
+          foreach ($bad in $invalid) {
+            Set-Content $path $bad
+            $before = (Get-FileHash $path).Hash
+            & .\publish\RoCoreTools.exe d3d11 $path
+            if ($LASTEXITCODE -ne 1 -or (Get-FileHash $path).Hash -ne $before) { throw "Invalid file changed" }
+          }
+          Set-Content $path '{"FFlagDebugGraphicsPreferVulkan":"False","nested":{"key":[1,true,null]}}'
+          Apply vulkan
+          $fixed = Get-Content $path -Raw | ConvertFrom-Json
+          if ($fixed.FFlagDebugGraphicsPreferVulkan -isnot [string] -or $fixed.FFlagDebugGraphicsPreferVulkan -cne 'True' -or $fixed.nested.key.Count -ne 3) { throw 'Type preservation failed' }
+          $before = (Get-FileHash $path).Hash
+          & .\publish\RoCoreTools.exe unknown $path
+          if ($LASTEXITCODE -ne 1 -or (Get-FileHash $path).Hash -ne $before) { throw 'Invalid choice accepted' }
+          & .\publish\RoCoreTools.exe auto (Join-Path $dir 'other.json')
+          if ($LASTEXITCODE -ne 1) { throw 'Unexpected filename accepted' }
+          $first = Join-Path $dir 'baseline.csv'
+          $second = Join-Path $dir 'trial.csv'
+          $header = 'Application,ProcessID,SwapChainAddress,MsBetweenPresents'
+          $a = @($header,'Other.exe,1,1,500','RobloxPlayerBeta.exe,2,2,NA') + (@('RobloxPlayerBeta.exe,2,2,5','RobloxPlayerBeta.exe,2,2,15') * 500)
+          $b = @($header) + (@('RobloxPlayerBeta.exe,3,3,8') * 1250)
+          $a | Set-Content $first
+          $b | Set-Content $second
+          $result = & .\publish\RoCoreTools.exe compare $first $second
+          $result | Write-Host
+          if ($LASTEXITCODE -ne 0 -or !($result -match '100.0 FPS  \|  p99 15.00') -or !($result -match '125.0 FPS') -or !($result -match '\+25.0%')) { throw 'Incorrect FPS or percentile' }
+          Add-Content $second 'RobloxPlayerBeta.exe,3,4,8'
+          & .\publish\RoCoreTools.exe compare $first $second
+          if ($LASTEXITCODE -ne 1) { throw 'Mixed swap chains accepted' }
+          $locked = [IO.File]::Open($path, 'Open', 'Read', 'None')
+          try {
+            & .\publish\RoCoreTools.exe auto $path
+            if ($LASTEXITCODE -ne 1) { throw 'Locked file accepted' }
+          } finally { $locked.Dispose() }
+          if ((Get-FileHash $path).Hash -ne $before) { throw 'File changed during failed edit' }
+          $status = @('1','') | & .\publish\RoCoreTools.exe
+          if ($LASTEXITCODE -ne 0 -or @($status -match 'Unknown renderer').Count -ne 2) { throw 'Missing-log status failed' }
+          if (!($menu -match 'Unknown renderer') -or ($menu -match 'OpenGL')) { throw 'Automatic check or menu failed' }
+          $back = @('2','','') | & .\publish\RoCoreTools.exe
+          if ($LASTEXITCODE -ne 0 -or !($back -match 'OpenGL') -or @($back -match 'Unknown renderer').Count -ne 1) { throw 'Back failed' }
+          $cancel = @('2','3') | & .\publish\RoCoreTools.exe 2>&1
+          if ($LASTEXITCODE -ne 1 -or !($cancel -match 'No desktop Player found')) { throw 'Unexpected installation detection' }
+          $cpu = '4' | & .\publish\RoCoreTools.exe 2>&1
+          if ($LASTEXITCODE -ne 1 -or !($cpu -match 'Open exactly one')) { throw 'Missing Player handling failed' }
+          $native = '.\publish\RoCoreTools.exe'
+          $reference = '.\reference\RoCoreTools.exe'
+          function Measure-Launch($exe) {
+            $watch = [Diagnostics.Stopwatch]::StartNew()
+            $message = & $exe vulkan $path
+            $watch.Stop()
+            if ($LASTEXITCODE -ne 0 -or !($message -match 'No files changed')) { throw 'Unexpected write in timing test' }
+            $watch.Elapsed.TotalMilliseconds
+          }
+          if (Test-Path $reference) {
+            $null = Measure-Launch $reference
+            $null = Measure-Launch $native
+            $samples = @{}
+            $samples[$reference] = @()
+            $samples[$native] = @()
+            foreach ($i in 1..20) {
+              $order = if ($i % 2) { $native,$reference } else { $reference,$native }
+              foreach ($exe in $order) { $samples[$exe] += (Measure-Launch $exe) }
+            }
+            foreach ($exe in @($native,$reference)) {
+              $sorted = $samples[$exe] | Sort-Object
+              $median = ($sorted[9]+$sorted[10])/2
+              Write-Host "Launch $exe median ms $median p95 ms $($sorted[18]) bytes $((Get-Item $exe).Length)"
+            }
+          }
+          if ((Get-FileHash $path).Hash -ne $before) { throw 'Timing test changed settings' }
+          Get-FileHash .\publish\RoCoreTools.exe -Algorithm SHA256 | Format-List
+          exit 0
+      - name: Publish Build 26 launcher for repeat activation timing
+        if: github.event_name == 'push' && contains(github.event.head_commit.message, '[launch-perf]')
+        shell: pwsh
+        run: |
+          $base = 'd1a4a0609fb42ad8f3071d564f3ef72b1a3c0f05'
+          git fetch --no-tags --depth=1 origin $base
+          if ($LASTEXITCODE) { throw 'Could not fetch launcher baseline' }
+          $reference = New-Item -ItemType Directory (Join-Path $env:RUNNER_TEMP 'launcher-reference')
+          foreach ($file in 'RoCore.csproj','Launcher.cs') {
+            git show "${base}:$file" | Set-Content (Join-Path $reference $file)
+            if ($LASTEXITCODE) { throw "Could not read baseline $file" }
+          }
+          dotnet publish (Join-Path $reference 'RoCore.csproj') -c Release -r win-x64 --self-contained true -p:PublishAot=true -o launcher-reference
+      - name: Test double-click launch with an isolated stand-in shortcut
+        shell: pwsh
+        timeout-minutes: 4
+        run: |
+          $exe = (Resolve-Path .\launcher\RoCore.exe).Path
+          $image = [IO.File]::ReadAllBytes($exe)
+          $pe = [BitConverter]::ToInt32($image, 0x3c)
+          if ([BitConverter]::ToUInt16($image, $pe + 92) -ne 2) { throw 'Expected Windows GUI subsystem' }
+          $fixture = Join-Path $env:RUNNER_TEMP 'window-fixture'
+          dotnet new winforms --no-restore -n RobloxPlayerBeta -o $fixture
+          if ($LASTEXITCODE) { throw 'Fixture creation failed' }
+          @'
+          using System.Windows.Forms;
+          Application.Run(args.Length == 0
+              ? new Form { Text = "Roblox", WindowState = FormWindowState.Minimized }
+              : new Form { Text = "Roblox", TopMost = true });
+          '@ | Set-Content (Join-Path $fixture 'Program.cs')
+          $output = Join-Path $env:RUNNER_TEMP 'window-output'
+          dotnet build $fixture -c Release -o $output
+          if ($LASTEXITCODE) { throw 'Fixture build failed' }
+          $folder = Join-Path ([Environment]::GetFolderPath('Programs')) 'Roblox'
+          $link = Join-Path $folder 'Roblox Player.lnk'
+          if (Test-Path $link) { throw 'Refusing to replace an existing shortcut' }
+          $commonFolder = Join-Path ([Environment]::GetFolderPath('CommonPrograms')) 'Roblox'
+          $commonLink = Join-Path $commonFolder 'Roblox Player.lnk'
+          if (Test-Path $commonLink) { throw 'Refusing to replace a shared shortcut' }
+          New-Item -Force -ItemType Directory $folder,$commonFolder | Out-Null
+          $target = Join-Path $env:RUNNER_TEMP 'launch check\ClientAppSettings.json'
+          try {
+            $shortcut = (New-Object -ComObject WScript.Shell).CreateShortcut($link)
+            $shortcut.TargetPath = (Resolve-Path .\publish\RoCoreTools.exe).Path
+            $shortcut.Arguments = 'd3d11 "' + $target + '"'
+            $shortcut.Save()
+            $window = Start-Process (Join-Path $output 'RobloxPlayerBeta.exe') -PassThru
+            try {
+              for ($i=0; $i -lt 100 -and $window.MainWindowHandle -eq 0; $i++) {
+                Start-Sleep -Milliseconds 100
+                $window.Refresh()
+              }
+              if ($window.MainWindowTitle -ne 'Roblox') { throw 'Missing stand-in window' }
+              Add-Type -TypeDefinition 'using System; using System.Runtime.InteropServices; public class ViewState { [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern IntPtr FindWindow(IntPtr cls, string name); [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr hwnd); }'
+              if (![ViewState]::IsIconic($window.MainWindowHandle)) { throw 'Expected minimized window' }
+              $other = Join-Path $output 'OtherApp.exe'
+              Copy-Item (Join-Path $output 'RobloxPlayerBeta.exe') $other
+              $decoy = Start-Process $other -ArgumentList 'decoy' -PassThru
+              try {
+                for ($i=0; $i -lt 100; $i++) {
+                  Start-Sleep -Milliseconds 100
+                  $decoy.Refresh()
+                  if ($decoy.MainWindowHandle -ne 0 -and [ViewState]::FindWindow([IntPtr]::Zero,'Roblox') -eq $decoy.MainWindowHandle) { break }
+                }
+                if ($i -eq 100) { throw 'Same-title fixture did not come first' }
+                $resume = Start-Process -FilePath $exe -PassThru
+                if (!$resume.WaitForExit(10000) -or $resume.ExitCode -ne 0) { throw 'Resume failed' }
+              } finally {
+                if (!$decoy.HasExited) { $decoy.Kill(); $decoy.WaitForExit() }
+              }
+              Start-Sleep -Milliseconds 500
+              if ([ViewState]::IsIconic($window.MainWindowHandle)) { throw 'Window stayed minimized' }
+              if (Test-Path $target) { throw 'Shortcut ran during resume' }
+              Write-Host 'PASS restored window without starting shortcut'
+              $again = Start-Process -FilePath $exe -PassThru
+              if (!$again.WaitForExit(10000) -or $again.ExitCode -ne 0) { throw 'Repeat activation failed' }
+              Start-Sleep -Milliseconds 500
+              if ([ViewState]::IsIconic($window.MainWindowHandle) -or (Test-Path $target)) { throw 'Repeat activation changed the window or launched a shortcut' }
+              Write-Host 'PASS running Player remains open on repeat activation'
+              if (Test-Path .\launcher-reference\RoCore.exe) {
+                $paths = (Resolve-Path .\launcher-reference\RoCore.exe).Path,$exe
+                $times = @(@(),@())
+                for ($iteration = -2; $iteration -lt 20; $iteration++) {
+                  foreach ($offset in 0,1) {
+                    $variant = ($iteration + $offset + 2) % 2
+                    $watch = [Diagnostics.Stopwatch]::StartNew()
+                    $repeat = Start-Process -FilePath $paths[$variant] -PassThru
+                    if (!$repeat.WaitForExit(10000) -or $repeat.ExitCode -ne 0) { throw 'Timed activation failed' }
+                    $watch.Stop()
+                    $repeat.Dispose()
+                    if ($iteration -ge 0) { $times[$variant] += $watch.Elapsed.TotalMilliseconds }
+                  }
+                }
+                if (Test-Path $target) { throw 'Timed activation started a shortcut' }
+                foreach ($variant in 0,1) {
+                  $sorted = $times[$variant] | Sort-Object
+                  $label = @('Build 26','Current')[$variant]
+                  Write-Host "Repeat activation $label median ms $(($sorted[9]+$sorted[10])/2) p95 ms $($sorted[18]) bytes $((Get-Item $paths[$variant]).Length)"
+                }
+              }
+            } finally {
+              if (!$window.HasExited) { $window.Kill(); $window.WaitForExit() }
+            }
+            $p = Start-Process -FilePath $exe -PassThru
+            if (!$p.WaitForExit(15000) -or $p.ExitCode -ne 0) { throw 'Launcher failed to exit' }
+            for ($i = 0; $i -lt 100 -and !(Test-Path $target); $i++) { Start-Sleep -Milliseconds 100 }
+            if (!(Test-Path $target)) { throw 'Stand-in did not run' }
+            if ((Get-Content $target -Raw | ConvertFrom-Json).FFlagDebugGraphicsPreferD3D11 -ne $true) { throw 'Shortcut arguments lost' }
+            Move-Item -LiteralPath $link -Destination $commonLink
+            Remove-Item -LiteralPath $target
+            $shared = Start-Process -FilePath $exe -PassThru
+            if (!$shared.WaitForExit(15000) -or $shared.ExitCode -ne 0) { throw 'Shared shortcut launcher failed' }
+            for ($i=0; $i -lt 100 -and !(Test-Path $target); $i++) { Start-Sleep -Milliseconds 100 }
+            if (!(Test-Path $target) -or (Get-Content $target -Raw | ConvertFrom-Json).FFlagDebugGraphicsPreferD3D11 -ne $true) {
+              throw 'Shared shortcut did not apply the fixture settings'
+            }
+            Write-Host 'PASS shared shortcut opens when the user shortcut is absent'
+            Get-FileHash $exe -Algorithm SHA256 | Format-List
+          } finally {
+            Remove-Item -LiteralPath $link,$commonLink -ErrorAction SilentlyContinue
+          }
+      - name: Confirm unsigned build inputs and test Windows signature detection
+        shell: pwsh
+        run: |
+          foreach ($file in 'launcher/RoCore.exe','publish/RoCoreTools.exe') {
+            if ((Get-AuthenticodeSignature -LiteralPath $file).Status -ne 'NotSigned') { throw "Unexpected signature status for $file" }
+          }
+          $known = Get-AuthenticodeSignature -LiteralPath "$env:WINDIR\System32\kernel32.dll"
+          if ($known.Status -ne 'Valid' -or !$known.SignerCertificate) { throw 'Windows signature check failed' }
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: RoCore-win-x64-unsigned
+          if-no-files-found: error
+          path: launcher/RoCore.exe
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: RoCoreTools-win-x64-unsigned
+          if-no-files-found: error
+          path: publish/RoCoreTools.exe
+
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: RoCore-graphics-presets
+          if-no-files-found: error
+          path: presets/**/ClientAppSettings.json
+
+  sign:
+    if: github.event_name == 'workflow_dispatch' && inputs.sign && github.ref == 'refs/heads/main' && github.repository == 'Trckxy/-RoCore'
+    needs: renderer
+    runs-on: windows-2025
+    environment: windows-signing
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Require signing configuration
+        shell: pwsh
+        env:
+          CLIENT: ${{ vars.AZURE_CLIENT_ID }}
+          TENANT: ${{ vars.AZURE_TENANT_ID }}
+          SUBSCRIPTION: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+          ENDPOINT: ${{ vars.SIGNING_ENDPOINT }}
+          ACCOUNT: ${{ vars.SIGNING_ACCOUNT }}
+          PROFILE: ${{ vars.SIGNING_PROFILE }}
+          PUBLISHER: ${{ vars.SIGNING_PUBLISHER }}
+        run: |
+          foreach ($name in 'CLIENT','TENANT','SUBSCRIPTION','ENDPOINT','ACCOUNT','PROFILE','PUBLISHER') {
+            if ([string]::IsNullOrWhiteSpace([Environment]::GetEnvironmentVariable($name))) { throw "Missing signing configuration for $name" }
+          }
+          if ($env:ENDPOINT -notmatch '^https://[a-z0-9-]+\.codesigning\.azure\.net/?$') { throw 'Invalid signing endpoint' }
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0
+        with:
+          name: RoCore-win-x64-unsigned
+          path: inputs/RoCore
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0
+        with:
+          name: RoCoreTools-win-x64-unsigned
+          path: inputs/RoCoreTools
+      - name: Stage only the two tested executables
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory signed | Out-Null
+          foreach ($name in 'RoCore','RoCoreTools') {
+            Copy-Item -LiteralPath "inputs/$name/$name.exe" -Destination "signed/$name.exe"
+          }
+      - uses: azure/login@514eba5804f0f7e4d1ff10eb33856fe14bc5f3f2
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      - uses: azure/artifact-signing-action@b443cf8ea4124818d2ea9f043cba29fc3ec47b16
+        with:
+          endpoint: ${{ vars.SIGNING_ENDPOINT }}
+          signing-account-name: ${{ vars.SIGNING_ACCOUNT }}
+          certificate-profile-name: ${{ vars.SIGNING_PROFILE }}
+          files: |-
+            ${{ github.workspace }}\signed\RoCore.exe
+            ${{ github.workspace }}\signed\RoCoreTools.exe
+          file-digest: SHA256
+          timestamp-rfc3161: http://timestamp.acs.microsoft.com
+          timestamp-digest: SHA256
+          cache-dependencies: false
+      - name: Require trusted Authenticode signatures, timestamps and expected publisher
+        shell: pwsh
+        env:
+          PUBLISHER: ${{ vars.SIGNING_PUBLISHER }}
+        run: |
+          foreach ($file in 'signed/RoCore.exe','signed/RoCoreTools.exe') {
+            $sig = Get-AuthenticodeSignature -LiteralPath $file
+            if ($sig.Status -ne 'Valid' -or $sig.SignatureType -ne 'Authenticode' -or !$sig.TimeStamperCertificate) {
+              throw "Missing or invalid timestamped signature for $file"
+            }
+            if ($sig.SignerCertificate.GetNameInfo('SimpleName', $false) -cne $env:PUBLISHER) { throw "Unexpected publisher for $file" }
+            Get-FileHash -LiteralPath $file -Algorithm SHA256 | Format-List
+          }
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: RoCore-win-x64-signed
+          if-no-files-found: error
+          path: signed/RoCore.exe
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: RoCoreTools-win-x64-signed
+          if-no-files-found: error
+          path: signed/RoCoreTools.exe
+) -or !($result -match 'Samples = 2          $path = Join-Path $dir 'new folder\ClientAppSettings.json'
+          $menu = ' ' | & .\publish\RoCoreTools.exe
+          if ($LASTEXITCODE -ne 0 -or !($menu -match 'RoCore Tools')) { throw 'Menu failure' }
+          $invalid = @('[]', 'null', '{"a":1,"a":2}', '{"nested":{"a":1,"a":2}}', '{"a":')
+          foreach ($bad in $invalid) {
+            Set-Content $path $bad
+            $before = (Get-FileHash $path).Hash
+            & .\publish\RoCoreTools.exe d3d11 $path
+            if ($LASTEXITCODE -ne 1 -or (Get-FileHash $path).Hash -ne $before) { throw "Invalid file changed" }
+          }
+          Set-Content $path '{"FFlagDebugGraphicsPreferVulkan":"False","nested":{"key":[1,true,null]}}'
+          Apply vulkan
+          $fixed = Get-Content $path -Raw | ConvertFrom-Json
+          if ($fixed.FFlagDebugGraphicsPreferVulkan -isnot [string] -or $fixed.FFlagDebugGraphicsPreferVulkan -cne 'True' -or $fixed.nested.key.Count -ne 3) { throw 'Type preservation failed' }
+          $before = (Get-FileHash $path).Hash
+          & .\publish\RoCoreTools.exe unknown $path
+          if ($LASTEXITCODE -ne 1 -or (Get-FileHash $path).Hash -ne $before) { throw 'Invalid choice accepted' }
+          & .\publish\RoCoreTools.exe auto (Join-Path $dir 'other.json')
+          if ($LASTEXITCODE -ne 1) { throw 'Unexpected filename accepted' }
+          $first = Join-Path $dir 'baseline.csv'
+          $second = Join-Path $dir 'trial.csv'
+          $header = 'Application,ProcessID,SwapChainAddress,MsBetweenPresents'
+          $a = @($header,'Other.exe,1,1,500','RobloxPlayerBeta.exe,2,2,NA') + (@('RobloxPlayerBeta.exe,2,2,5','RobloxPlayerBeta.exe,2,2,15') * 500)
+          $b = @($header) + (@('RobloxPlayerBeta.exe,3,3,8') * 1250)
+          $a | Set-Content $first
+          $b | Set-Content $second
+          $result = & .\publish\RoCoreTools.exe compare $first $second
+          $result | Write-Host
+          if ($LASTEXITCODE -ne 0 -or !($result -match '100.0 FPS  \|  p99 15.00') -or !($result -match '125.0 FPS') -or !($result -match '\+25.0%')) { throw 'Incorrect FPS or percentile' }
+          Add-Content $second 'RobloxPlayerBeta.exe,3,4,8'
+          & .\publish\RoCoreTools.exe compare $first $second
+          if ($LASTEXITCODE -ne 1) { throw 'Mixed swap chains accepted' }
+          $locked = [IO.File]::Open($path, 'Open', 'Read', 'None')
+          try {
+            & .\publish\RoCoreTools.exe auto $path
+            if ($LASTEXITCODE -ne 1) { throw 'Locked file accepted' }
+          } finally { $locked.Dispose() }
+          if ((Get-FileHash $path).Hash -ne $before) { throw 'File changed during failed edit' }
+          $status = @('1','') | & .\publish\RoCoreTools.exe
+          if ($LASTEXITCODE -ne 0 -or @($status -match 'Unknown renderer').Count -ne 2) { throw 'Missing-log status failed' }
+          if (!($menu -match 'Unknown renderer') -or ($menu -match 'OpenGL')) { throw 'Automatic check or menu failed' }
+          $back = @('2','','') | & .\publish\RoCoreTools.exe
+          if ($LASTEXITCODE -ne 0 -or !($back -match 'OpenGL') -or @($back -match 'Unknown renderer').Count -ne 1) { throw 'Back failed' }
+          $cancel = @('2','3') | & .\publish\RoCoreTools.exe 2>&1
+          if ($LASTEXITCODE -ne 1 -or !($cancel -match 'No desktop Player found')) { throw 'Unexpected installation detection' }
+          $cpu = '4' | & .\publish\RoCoreTools.exe 2>&1
+          if ($LASTEXITCODE -ne 1 -or !($cpu -match 'Open exactly one')) { throw 'Missing Player handling failed' }
+          $native = '.\publish\RoCoreTools.exe'
+          $reference = '.\reference\RoCoreTools.exe'
+          function Measure-Launch($exe) {
+            $watch = [Diagnostics.Stopwatch]::StartNew()
+            $message = & $exe vulkan $path
+            $watch.Stop()
+            if ($LASTEXITCODE -ne 0 -or !($message -match 'No files changed')) { throw 'Unexpected write in timing test' }
+            $watch.Elapsed.TotalMilliseconds
+          }
+          if (Test-Path $reference) {
+            $null = Measure-Launch $reference
+            $null = Measure-Launch $native
+            $samples = @{}
+            $samples[$reference] = @()
+            $samples[$native] = @()
+            foreach ($i in 1..20) {
+              $order = if ($i % 2) { $native,$reference } else { $reference,$native }
+              foreach ($exe in $order) { $samples[$exe] += (Measure-Launch $exe) }
+            }
+            foreach ($exe in @($native,$reference)) {
+              $sorted = $samples[$exe] | Sort-Object
+              $median = ($sorted[9]+$sorted[10])/2
+              Write-Host "Launch $exe median ms $median p95 ms $($sorted[18]) bytes $((Get-Item $exe).Length)"
+            }
+          }
+          if ((Get-FileHash $path).Hash -ne $before) { throw 'Timing test changed settings' }
+          Get-FileHash .\publish\RoCoreTools.exe -Algorithm SHA256 | Format-List
+          exit 0
+      - name: Publish Build 26 launcher for repeat activation timing
+        if: github.event_name == 'push' && contains(github.event.head_commit.message, '[launch-perf]')
+        shell: pwsh
+        run: |
+          $base = 'd1a4a0609fb42ad8f3071d564f3ef72b1a3c0f05'
+          git fetch --no-tags --depth=1 origin $base
+          if ($LASTEXITCODE) { throw 'Could not fetch launcher baseline' }
+          $reference = New-Item -ItemType Directory (Join-Path $env:RUNNER_TEMP 'launcher-reference')
+          foreach ($file in 'RoCore.csproj','Launcher.cs') {
+            git show "${base}:$file" | Set-Content (Join-Path $reference $file)
+            if ($LASTEXITCODE) { throw "Could not read baseline $file" }
+          }
+          dotnet publish (Join-Path $reference 'RoCore.csproj') -c Release -r win-x64 --self-contained true -p:PublishAot=true -o launcher-reference
+      - name: Test double-click launch with an isolated stand-in shortcut
+        shell: pwsh
+        timeout-minutes: 4
+        run: |
+          $exe = (Resolve-Path .\launcher\RoCore.exe).Path
+          $image = [IO.File]::ReadAllBytes($exe)
+          $pe = [BitConverter]::ToInt32($image, 0x3c)
+          if ([BitConverter]::ToUInt16($image, $pe + 92) -ne 2) { throw 'Expected Windows GUI subsystem' }
+          $fixture = Join-Path $env:RUNNER_TEMP 'window-fixture'
+          dotnet new winforms --no-restore -n RobloxPlayerBeta -o $fixture
+          if ($LASTEXITCODE) { throw 'Fixture creation failed' }
+          @'
+          using System.Windows.Forms;
+          Application.Run(args.Length == 0
+              ? new Form { Text = "Roblox", WindowState = FormWindowState.Minimized }
+              : new Form { Text = "Roblox", TopMost = true });
+          '@ | Set-Content (Join-Path $fixture 'Program.cs')
+          $output = Join-Path $env:RUNNER_TEMP 'window-output'
+          dotnet build $fixture -c Release -o $output
+          if ($LASTEXITCODE) { throw 'Fixture build failed' }
+          $folder = Join-Path ([Environment]::GetFolderPath('Programs')) 'Roblox'
+          $link = Join-Path $folder 'Roblox Player.lnk'
+          if (Test-Path $link) { throw 'Refusing to replace an existing shortcut' }
+          $commonFolder = Join-Path ([Environment]::GetFolderPath('CommonPrograms')) 'Roblox'
+          $commonLink = Join-Path $commonFolder 'Roblox Player.lnk'
+          if (Test-Path $commonLink) { throw 'Refusing to replace a shared shortcut' }
+          New-Item -Force -ItemType Directory $folder,$commonFolder | Out-Null
+          $target = Join-Path $env:RUNNER_TEMP 'launch check\ClientAppSettings.json'
+          try {
+            $shortcut = (New-Object -ComObject WScript.Shell).CreateShortcut($link)
+            $shortcut.TargetPath = (Resolve-Path .\publish\RoCoreTools.exe).Path
+            $shortcut.Arguments = 'd3d11 "' + $target + '"'
+            $shortcut.Save()
+            $window = Start-Process (Join-Path $output 'RobloxPlayerBeta.exe') -PassThru
+            try {
+              for ($i=0; $i -lt 100 -and $window.MainWindowHandle -eq 0; $i++) {
+                Start-Sleep -Milliseconds 100
+                $window.Refresh()
+              }
+              if ($window.MainWindowTitle -ne 'Roblox') { throw 'Missing stand-in window' }
+              Add-Type -TypeDefinition 'using System; using System.Runtime.InteropServices; public class ViewState { [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern IntPtr FindWindow(IntPtr cls, string name); [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr hwnd); }'
+              if (![ViewState]::IsIconic($window.MainWindowHandle)) { throw 'Expected minimized window' }
+              $other = Join-Path $output 'OtherApp.exe'
+              Copy-Item (Join-Path $output 'RobloxPlayerBeta.exe') $other
+              $decoy = Start-Process $other -ArgumentList 'decoy' -PassThru
+              try {
+                for ($i=0; $i -lt 100; $i++) {
+                  Start-Sleep -Milliseconds 100
+                  $decoy.Refresh()
+                  if ($decoy.MainWindowHandle -ne 0 -and [ViewState]::FindWindow([IntPtr]::Zero,'Roblox') -eq $decoy.MainWindowHandle) { break }
+                }
+                if ($i -eq 100) { throw 'Same-title fixture did not come first' }
+                $resume = Start-Process -FilePath $exe -PassThru
+                if (!$resume.WaitForExit(10000) -or $resume.ExitCode -ne 0) { throw 'Resume failed' }
+              } finally {
+                if (!$decoy.HasExited) { $decoy.Kill(); $decoy.WaitForExit() }
+              }
+              Start-Sleep -Milliseconds 500
+              if ([ViewState]::IsIconic($window.MainWindowHandle)) { throw 'Window stayed minimized' }
+              if (Test-Path $target) { throw 'Shortcut ran during resume' }
+              Write-Host 'PASS restored window without starting shortcut'
+              $again = Start-Process -FilePath $exe -PassThru
+              if (!$again.WaitForExit(10000) -or $again.ExitCode -ne 0) { throw 'Repeat activation failed' }
+              Start-Sleep -Milliseconds 500
+              if ([ViewState]::IsIconic($window.MainWindowHandle) -or (Test-Path $target)) { throw 'Repeat activation changed the window or launched a shortcut' }
+              Write-Host 'PASS running Player remains open on repeat activation'
+              if (Test-Path .\launcher-reference\RoCore.exe) {
+                $paths = (Resolve-Path .\launcher-reference\RoCore.exe).Path,$exe
+                $times = @(@(),@())
+                for ($iteration = -2; $iteration -lt 20; $iteration++) {
+                  foreach ($offset in 0,1) {
+                    $variant = ($iteration + $offset + 2) % 2
+                    $watch = [Diagnostics.Stopwatch]::StartNew()
+                    $repeat = Start-Process -FilePath $paths[$variant] -PassThru
+                    if (!$repeat.WaitForExit(10000) -or $repeat.ExitCode -ne 0) { throw 'Timed activation failed' }
+                    $watch.Stop()
+                    $repeat.Dispose()
+                    if ($iteration -ge 0) { $times[$variant] += $watch.Elapsed.TotalMilliseconds }
+                  }
+                }
+                if (Test-Path $target) { throw 'Timed activation started a shortcut' }
+                foreach ($variant in 0,1) {
+                  $sorted = $times[$variant] | Sort-Object
+                  $label = @('Build 26','Current')[$variant]
+                  Write-Host "Repeat activation $label median ms $(($sorted[9]+$sorted[10])/2) p95 ms $($sorted[18]) bytes $((Get-Item $paths[$variant]).Length)"
+                }
+              }
+            } finally {
+              if (!$window.HasExited) { $window.Kill(); $window.WaitForExit() }
+            }
+            $p = Start-Process -FilePath $exe -PassThru
+            if (!$p.WaitForExit(15000) -or $p.ExitCode -ne 0) { throw 'Launcher failed to exit' }
+            for ($i = 0; $i -lt 100 -and !(Test-Path $target); $i++) { Start-Sleep -Milliseconds 100 }
+            if (!(Test-Path $target)) { throw 'Stand-in did not run' }
+            if ((Get-Content $target -Raw | ConvertFrom-Json).FFlagDebugGraphicsPreferD3D11 -ne $true) { throw 'Shortcut arguments lost' }
+            Move-Item -LiteralPath $link -Destination $commonLink
+            Remove-Item -LiteralPath $target
+            $shared = Start-Process -FilePath $exe -PassThru
+            if (!$shared.WaitForExit(15000) -or $shared.ExitCode -ne 0) { throw 'Shared shortcut launcher failed' }
+            for ($i=0; $i -lt 100 -and !(Test-Path $target); $i++) { Start-Sleep -Milliseconds 100 }
+            if (!(Test-Path $target) -or (Get-Content $target -Raw | ConvertFrom-Json).FFlagDebugGraphicsPreferD3D11 -ne $true) {
+              throw 'Shared shortcut did not apply the fixture settings'
+            }
+            Write-Host 'PASS shared shortcut opens when the user shortcut is absent'
+            Get-FileHash $exe -Algorithm SHA256 | Format-List
+          } finally {
+            Remove-Item -LiteralPath $link,$commonLink -ErrorAction SilentlyContinue
+          }
+      - name: Confirm unsigned build inputs and test Windows signature detection
+        shell: pwsh
+        run: |
+          foreach ($file in 'launcher/RoCore.exe','publish/RoCoreTools.exe') {
+            if ((Get-AuthenticodeSignature -LiteralPath $file).Status -ne 'NotSigned') { throw "Unexpected signature status for $file" }
+          }
+          $known = Get-AuthenticodeSignature -LiteralPath "$env:WINDIR\System32\kernel32.dll"
+          if ($known.Status -ne 'Valid' -or !$known.SignerCertificate) { throw 'Windows signature check failed' }
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: RoCore-win-x64-unsigned
+          if-no-files-found: error
+          path: launcher/RoCore.exe
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: RoCoreTools-win-x64-unsigned
+          if-no-files-found: error
+          path: publish/RoCoreTools.exe
+
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: RoCore-graphics-presets
+          if-no-files-found: error
+          path: presets/**/ClientAppSettings.json
+
+  sign:
+    if: github.event_name == 'workflow_dispatch' && inputs.sign && github.ref == 'refs/heads/main' && github.repository == 'Trckxy/-RoCore'
+    needs: renderer
+    runs-on: windows-2025
+    environment: windows-signing
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Require signing configuration
+        shell: pwsh
+        env:
+          CLIENT: ${{ vars.AZURE_CLIENT_ID }}
+          TENANT: ${{ vars.AZURE_TENANT_ID }}
+          SUBSCRIPTION: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+          ENDPOINT: ${{ vars.SIGNING_ENDPOINT }}
+          ACCOUNT: ${{ vars.SIGNING_ACCOUNT }}
+          PROFILE: ${{ vars.SIGNING_PROFILE }}
+          PUBLISHER: ${{ vars.SIGNING_PUBLISHER }}
+        run: |
+          foreach ($name in 'CLIENT','TENANT','SUBSCRIPTION','ENDPOINT','ACCOUNT','PROFILE','PUBLISHER') {
+            if ([string]::IsNullOrWhiteSpace([Environment]::GetEnvironmentVariable($name))) { throw "Missing signing configuration for $name" }
+          }
+          if ($env:ENDPOINT -notmatch '^https://[a-z0-9-]+\.codesigning\.azure\.net/?$') { throw 'Invalid signing endpoint' }
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0
+        with:
+          name: RoCore-win-x64-unsigned
+          path: inputs/RoCore
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0
+        with:
+          name: RoCoreTools-win-x64-unsigned
+          path: inputs/RoCoreTools
+      - name: Stage only the two tested executables
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory signed | Out-Null
+          foreach ($name in 'RoCore','RoCoreTools') {
+            Copy-Item -LiteralPath "inputs/$name/$name.exe" -Destination "signed/$name.exe"
+          }
+      - uses: azure/login@514eba5804f0f7e4d1ff10eb33856fe14bc5f3f2
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      - uses: azure/artifact-signing-action@b443cf8ea4124818d2ea9f043cba29fc3ec47b16
+        with:
+          endpoint: ${{ vars.SIGNING_ENDPOINT }}
+          signing-account-name: ${{ vars.SIGNING_ACCOUNT }}
+          certificate-profile-name: ${{ vars.SIGNING_PROFILE }}
+          files: |-
+            ${{ github.workspace }}\signed\RoCore.exe
+            ${{ github.workspace }}\signed\RoCoreTools.exe
+          file-digest: SHA256
+          timestamp-rfc3161: http://timestamp.acs.microsoft.com
+          timestamp-digest: SHA256
+          cache-dependencies: false
+      - name: Require trusted Authenticode signatures, timestamps and expected publisher
+        shell: pwsh
+        env:
+          PUBLISHER: ${{ vars.SIGNING_PUBLISHER }}
+        run: |
+          foreach ($file in 'signed/RoCore.exe','signed/RoCoreTools.exe') {
+            $sig = Get-AuthenticodeSignature -LiteralPath $file
+            if ($sig.Status -ne 'Valid' -or $sig.SignatureType -ne 'Authenticode' -or !$sig.TimeStamperCertificate) {
+              throw "Missing or invalid timestamped signature for $file"
+            }
+            if ($sig.SignerCertificate.GetNameInfo('SimpleName', $false) -cne $env:PUBLISHER) { throw "Unexpected publisher for $file" }
+            Get-FileHash -LiteralPath $file -Algorithm SHA256 | Format-List
+          }
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: RoCore-win-x64-signed
+          if-no-files-found: error
+          path: signed/RoCore.exe
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: RoCoreTools-win-x64-signed
+          if-no-files-found: error
+          path: signed/RoCoreTools.exe
+) -or ($result -match 'marker-do-not-print') -or (Get-FileHash $path).Hash -ne $originalHash) {
+            throw 'Saved settings report was inaccurate or modified the file'
+          }
+          '{"FIntDebugForceMSAASamples":"bad"}' | Set-Content $path
+          $result = & .\publish\RoCoreTools.exe settings $path
+          if ($LASTEXITCODE -ne 0 -or !($result -match 'Samples = invalid integer          $path = Join-Path $dir 'new folder\ClientAppSettings.json'
+          $menu = ' ' | & .\publish\RoCoreTools.exe
+          if ($LASTEXITCODE -ne 0 -or !($menu -match 'RoCore Tools')) { throw 'Menu failure' }
+          $invalid = @('[]', 'null', '{"a":1,"a":2}', '{"nested":{"a":1,"a":2}}', '{"a":')
+          foreach ($bad in $invalid) {
+            Set-Content $path $bad
+            $before = (Get-FileHash $path).Hash
+            & .\publish\RoCoreTools.exe d3d11 $path
+            if ($LASTEXITCODE -ne 1 -or (Get-FileHash $path).Hash -ne $before) { throw "Invalid file changed" }
+          }
+          Set-Content $path '{"FFlagDebugGraphicsPreferVulkan":"False","nested":{"key":[1,true,null]}}'
+          Apply vulkan
+          $fixed = Get-Content $path -Raw | ConvertFrom-Json
+          if ($fixed.FFlagDebugGraphicsPreferVulkan -isnot [string] -or $fixed.FFlagDebugGraphicsPreferVulkan -cne 'True' -or $fixed.nested.key.Count -ne 3) { throw 'Type preservation failed' }
+          $before = (Get-FileHash $path).Hash
+          & .\publish\RoCoreTools.exe unknown $path
+          if ($LASTEXITCODE -ne 1 -or (Get-FileHash $path).Hash -ne $before) { throw 'Invalid choice accepted' }
+          & .\publish\RoCoreTools.exe auto (Join-Path $dir 'other.json')
+          if ($LASTEXITCODE -ne 1) { throw 'Unexpected filename accepted' }
+          $first = Join-Path $dir 'baseline.csv'
+          $second = Join-Path $dir 'trial.csv'
+          $header = 'Application,ProcessID,SwapChainAddress,MsBetweenPresents'
+          $a = @($header,'Other.exe,1,1,500','RobloxPlayerBeta.exe,2,2,NA') + (@('RobloxPlayerBeta.exe,2,2,5','RobloxPlayerBeta.exe,2,2,15') * 500)
+          $b = @($header) + (@('RobloxPlayerBeta.exe,3,3,8') * 1250)
+          $a | Set-Content $first
+          $b | Set-Content $second
+          $result = & .\publish\RoCoreTools.exe compare $first $second
+          $result | Write-Host
+          if ($LASTEXITCODE -ne 0 -or !($result -match '100.0 FPS  \|  p99 15.00') -or !($result -match '125.0 FPS') -or !($result -match '\+25.0%')) { throw 'Incorrect FPS or percentile' }
+          Add-Content $second 'RobloxPlayerBeta.exe,3,4,8'
+          & .\publish\RoCoreTools.exe compare $first $second
+          if ($LASTEXITCODE -ne 1) { throw 'Mixed swap chains accepted' }
+          $locked = [IO.File]::Open($path, 'Open', 'Read', 'None')
+          try {
+            & .\publish\RoCoreTools.exe auto $path
+            if ($LASTEXITCODE -ne 1) { throw 'Locked file accepted' }
+          } finally { $locked.Dispose() }
+          if ((Get-FileHash $path).Hash -ne $before) { throw 'File changed during failed edit' }
+          $status = @('1','') | & .\publish\RoCoreTools.exe
+          if ($LASTEXITCODE -ne 0 -or @($status -match 'Unknown renderer').Count -ne 2) { throw 'Missing-log status failed' }
+          if (!($menu -match 'Unknown renderer') -or ($menu -match 'OpenGL')) { throw 'Automatic check or menu failed' }
+          $back = @('2','','') | & .\publish\RoCoreTools.exe
+          if ($LASTEXITCODE -ne 0 -or !($back -match 'OpenGL') -or @($back -match 'Unknown renderer').Count -ne 1) { throw 'Back failed' }
+          $cancel = @('2','3') | & .\publish\RoCoreTools.exe 2>&1
+          if ($LASTEXITCODE -ne 1 -or !($cancel -match 'No desktop Player found')) { throw 'Unexpected installation detection' }
+          $cpu = '4' | & .\publish\RoCoreTools.exe 2>&1
+          if ($LASTEXITCODE -ne 1 -or !($cpu -match 'Open exactly one')) { throw 'Missing Player handling failed' }
+          $native = '.\publish\RoCoreTools.exe'
+          $reference = '.\reference\RoCoreTools.exe'
+          function Measure-Launch($exe) {
+            $watch = [Diagnostics.Stopwatch]::StartNew()
+            $message = & $exe vulkan $path
+            $watch.Stop()
+            if ($LASTEXITCODE -ne 0 -or !($message -match 'No files changed')) { throw 'Unexpected write in timing test' }
+            $watch.Elapsed.TotalMilliseconds
+          }
+          if (Test-Path $reference) {
+            $null = Measure-Launch $reference
+            $null = Measure-Launch $native
+            $samples = @{}
+            $samples[$reference] = @()
+            $samples[$native] = @()
+            foreach ($i in 1..20) {
+              $order = if ($i % 2) { $native,$reference } else { $reference,$native }
+              foreach ($exe in $order) { $samples[$exe] += (Measure-Launch $exe) }
+            }
+            foreach ($exe in @($native,$reference)) {
+              $sorted = $samples[$exe] | Sort-Object
+              $median = ($sorted[9]+$sorted[10])/2
+              Write-Host "Launch $exe median ms $median p95 ms $($sorted[18]) bytes $((Get-Item $exe).Length)"
+            }
+          }
+          if ((Get-FileHash $path).Hash -ne $before) { throw 'Timing test changed settings' }
+          Get-FileHash .\publish\RoCoreTools.exe -Algorithm SHA256 | Format-List
+          exit 0
+      - name: Publish Build 26 launcher for repeat activation timing
+        if: github.event_name == 'push' && contains(github.event.head_commit.message, '[launch-perf]')
+        shell: pwsh
+        run: |
+          $base = 'd1a4a0609fb42ad8f3071d564f3ef72b1a3c0f05'
+          git fetch --no-tags --depth=1 origin $base
+          if ($LASTEXITCODE) { throw 'Could not fetch launcher baseline' }
+          $reference = New-Item -ItemType Directory (Join-Path $env:RUNNER_TEMP 'launcher-reference')
+          foreach ($file in 'RoCore.csproj','Launcher.cs') {
+            git show "${base}:$file" | Set-Content (Join-Path $reference $file)
+            if ($LASTEXITCODE) { throw "Could not read baseline $file" }
+          }
+          dotnet publish (Join-Path $reference 'RoCore.csproj') -c Release -r win-x64 --self-contained true -p:PublishAot=true -o launcher-reference
+      - name: Test double-click launch with an isolated stand-in shortcut
+        shell: pwsh
+        timeout-minutes: 4
+        run: |
+          $exe = (Resolve-Path .\launcher\RoCore.exe).Path
+          $image = [IO.File]::ReadAllBytes($exe)
+          $pe = [BitConverter]::ToInt32($image, 0x3c)
+          if ([BitConverter]::ToUInt16($image, $pe + 92) -ne 2) { throw 'Expected Windows GUI subsystem' }
+          $fixture = Join-Path $env:RUNNER_TEMP 'window-fixture'
+          dotnet new winforms --no-restore -n RobloxPlayerBeta -o $fixture
+          if ($LASTEXITCODE) { throw 'Fixture creation failed' }
+          @'
+          using System.Windows.Forms;
+          Application.Run(args.Length == 0
+              ? new Form { Text = "Roblox", WindowState = FormWindowState.Minimized }
+              : new Form { Text = "Roblox", TopMost = true });
+          '@ | Set-Content (Join-Path $fixture 'Program.cs')
+          $output = Join-Path $env:RUNNER_TEMP 'window-output'
+          dotnet build $fixture -c Release -o $output
+          if ($LASTEXITCODE) { throw 'Fixture build failed' }
+          $folder = Join-Path ([Environment]::GetFolderPath('Programs')) 'Roblox'
+          $link = Join-Path $folder 'Roblox Player.lnk'
+          if (Test-Path $link) { throw 'Refusing to replace an existing shortcut' }
+          $commonFolder = Join-Path ([Environment]::GetFolderPath('CommonPrograms')) 'Roblox'
+          $commonLink = Join-Path $commonFolder 'Roblox Player.lnk'
+          if (Test-Path $commonLink) { throw 'Refusing to replace a shared shortcut' }
+          New-Item -Force -ItemType Directory $folder,$commonFolder | Out-Null
+          $target = Join-Path $env:RUNNER_TEMP 'launch check\ClientAppSettings.json'
+          try {
+            $shortcut = (New-Object -ComObject WScript.Shell).CreateShortcut($link)
+            $shortcut.TargetPath = (Resolve-Path .\publish\RoCoreTools.exe).Path
+            $shortcut.Arguments = 'd3d11 "' + $target + '"'
+            $shortcut.Save()
+            $window = Start-Process (Join-Path $output 'RobloxPlayerBeta.exe') -PassThru
+            try {
+              for ($i=0; $i -lt 100 -and $window.MainWindowHandle -eq 0; $i++) {
+                Start-Sleep -Milliseconds 100
+                $window.Refresh()
+              }
+              if ($window.MainWindowTitle -ne 'Roblox') { throw 'Missing stand-in window' }
+              Add-Type -TypeDefinition 'using System; using System.Runtime.InteropServices; public class ViewState { [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern IntPtr FindWindow(IntPtr cls, string name); [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr hwnd); }'
+              if (![ViewState]::IsIconic($window.MainWindowHandle)) { throw 'Expected minimized window' }
+              $other = Join-Path $output 'OtherApp.exe'
+              Copy-Item (Join-Path $output 'RobloxPlayerBeta.exe') $other
+              $decoy = Start-Process $other -ArgumentList 'decoy' -PassThru
+              try {
+                for ($i=0; $i -lt 100; $i++) {
+                  Start-Sleep -Milliseconds 100
+                  $decoy.Refresh()
+                  if ($decoy.MainWindowHandle -ne 0 -and [ViewState]::FindWindow([IntPtr]::Zero,'Roblox') -eq $decoy.MainWindowHandle) { break }
+                }
+                if ($i -eq 100) { throw 'Same-title fixture did not come first' }
+                $resume = Start-Process -FilePath $exe -PassThru
+                if (!$resume.WaitForExit(10000) -or $resume.ExitCode -ne 0) { throw 'Resume failed' }
+              } finally {
+                if (!$decoy.HasExited) { $decoy.Kill(); $decoy.WaitForExit() }
+              }
+              Start-Sleep -Milliseconds 500
+              if ([ViewState]::IsIconic($window.MainWindowHandle)) { throw 'Window stayed minimized' }
+              if (Test-Path $target) { throw 'Shortcut ran during resume' }
+              Write-Host 'PASS restored window without starting shortcut'
+              $again = Start-Process -FilePath $exe -PassThru
+              if (!$again.WaitForExit(10000) -or $again.ExitCode -ne 0) { throw 'Repeat activation failed' }
+              Start-Sleep -Milliseconds 500
+              if ([ViewState]::IsIconic($window.MainWindowHandle) -or (Test-Path $target)) { throw 'Repeat activation changed the window or launched a shortcut' }
+              Write-Host 'PASS running Player remains open on repeat activation'
+              if (Test-Path .\launcher-reference\RoCore.exe) {
+                $paths = (Resolve-Path .\launcher-reference\RoCore.exe).Path,$exe
+                $times = @(@(),@())
+                for ($iteration = -2; $iteration -lt 20; $iteration++) {
+                  foreach ($offset in 0,1) {
+                    $variant = ($iteration + $offset + 2) % 2
+                    $watch = [Diagnostics.Stopwatch]::StartNew()
+                    $repeat = Start-Process -FilePath $paths[$variant] -PassThru
+                    if (!$repeat.WaitForExit(10000) -or $repeat.ExitCode -ne 0) { throw 'Timed activation failed' }
+                    $watch.Stop()
+                    $repeat.Dispose()
+                    if ($iteration -ge 0) { $times[$variant] += $watch.Elapsed.TotalMilliseconds }
+                  }
+                }
+                if (Test-Path $target) { throw 'Timed activation started a shortcut' }
+                foreach ($variant in 0,1) {
+                  $sorted = $times[$variant] | Sort-Object
+                  $label = @('Build 26','Current')[$variant]
+                  Write-Host "Repeat activation $label median ms $(($sorted[9]+$sorted[10])/2) p95 ms $($sorted[18]) bytes $((Get-Item $paths[$variant]).Length)"
+                }
+              }
+            } finally {
+              if (!$window.HasExited) { $window.Kill(); $window.WaitForExit() }
+            }
+            $p = Start-Process -FilePath $exe -PassThru
+            if (!$p.WaitForExit(15000) -or $p.ExitCode -ne 0) { throw 'Launcher failed to exit' }
+            for ($i = 0; $i -lt 100 -and !(Test-Path $target); $i++) { Start-Sleep -Milliseconds 100 }
+            if (!(Test-Path $target)) { throw 'Stand-in did not run' }
+            if ((Get-Content $target -Raw | ConvertFrom-Json).FFlagDebugGraphicsPreferD3D11 -ne $true) { throw 'Shortcut arguments lost' }
+            Move-Item -LiteralPath $link -Destination $commonLink
+            Remove-Item -LiteralPath $target
+            $shared = Start-Process -FilePath $exe -PassThru
+            if (!$shared.WaitForExit(15000) -or $shared.ExitCode -ne 0) { throw 'Shared shortcut launcher failed' }
+            for ($i=0; $i -lt 100 -and !(Test-Path $target); $i++) { Start-Sleep -Milliseconds 100 }
+            if (!(Test-Path $target) -or (Get-Content $target -Raw | ConvertFrom-Json).FFlagDebugGraphicsPreferD3D11 -ne $true) {
+              throw 'Shared shortcut did not apply the fixture settings'
+            }
+            Write-Host 'PASS shared shortcut opens when the user shortcut is absent'
+            Get-FileHash $exe -Algorithm SHA256 | Format-List
+          } finally {
+            Remove-Item -LiteralPath $link,$commonLink -ErrorAction SilentlyContinue
+          }
+      - name: Confirm unsigned build inputs and test Windows signature detection
+        shell: pwsh
+        run: |
+          foreach ($file in 'launcher/RoCore.exe','publish/RoCoreTools.exe') {
+            if ((Get-AuthenticodeSignature -LiteralPath $file).Status -ne 'NotSigned') { throw "Unexpected signature status for $file" }
+          }
+          $known = Get-AuthenticodeSignature -LiteralPath "$env:WINDIR\System32\kernel32.dll"
+          if ($known.Status -ne 'Valid' -or !$known.SignerCertificate) { throw 'Windows signature check failed' }
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: RoCore-win-x64-unsigned
+          if-no-files-found: error
+          path: launcher/RoCore.exe
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: RoCoreTools-win-x64-unsigned
+          if-no-files-found: error
+          path: publish/RoCoreTools.exe
+
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: RoCore-graphics-presets
+          if-no-files-found: error
+          path: presets/**/ClientAppSettings.json
+
+  sign:
+    if: github.event_name == 'workflow_dispatch' && inputs.sign && github.ref == 'refs/heads/main' && github.repository == 'Trckxy/-RoCore'
+    needs: renderer
+    runs-on: windows-2025
+    environment: windows-signing
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Require signing configuration
+        shell: pwsh
+        env:
+          CLIENT: ${{ vars.AZURE_CLIENT_ID }}
+          TENANT: ${{ vars.AZURE_TENANT_ID }}
+          SUBSCRIPTION: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+          ENDPOINT: ${{ vars.SIGNING_ENDPOINT }}
+          ACCOUNT: ${{ vars.SIGNING_ACCOUNT }}
+          PROFILE: ${{ vars.SIGNING_PROFILE }}
+          PUBLISHER: ${{ vars.SIGNING_PUBLISHER }}
+        run: |
+          foreach ($name in 'CLIENT','TENANT','SUBSCRIPTION','ENDPOINT','ACCOUNT','PROFILE','PUBLISHER') {
+            if ([string]::IsNullOrWhiteSpace([Environment]::GetEnvironmentVariable($name))) { throw "Missing signing configuration for $name" }
+          }
+          if ($env:ENDPOINT -notmatch '^https://[a-z0-9-]+\.codesigning\.azure\.net/?$') { throw 'Invalid signing endpoint' }
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0
+        with:
+          name: RoCore-win-x64-unsigned
+          path: inputs/RoCore
+      - uses: actions/download-artifact@634f93cb2916e3fdff6788551b99b062d0335ce0
+        with:
+          name: RoCoreTools-win-x64-unsigned
+          path: inputs/RoCoreTools
+      - name: Stage only the two tested executables
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory signed | Out-Null
+          foreach ($name in 'RoCore','RoCoreTools') {
+            Copy-Item -LiteralPath "inputs/$name/$name.exe" -Destination "signed/$name.exe"
+          }
+      - uses: azure/login@514eba5804f0f7e4d1ff10eb33856fe14bc5f3f2
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      - uses: azure/artifact-signing-action@b443cf8ea4124818d2ea9f043cba29fc3ec47b16
+        with:
+          endpoint: ${{ vars.SIGNING_ENDPOINT }}
+          signing-account-name: ${{ vars.SIGNING_ACCOUNT }}
+          certificate-profile-name: ${{ vars.SIGNING_PROFILE }}
+          files: |-
+            ${{ github.workspace }}\signed\RoCore.exe
+            ${{ github.workspace }}\signed\RoCoreTools.exe
+          file-digest: SHA256
+          timestamp-rfc3161: http://timestamp.acs.microsoft.com
+          timestamp-digest: SHA256
+          cache-dependencies: false
+      - name: Require trusted Authenticode signatures, timestamps and expected publisher
+        shell: pwsh
+        env:
+          PUBLISHER: ${{ vars.SIGNING_PUBLISHER }}
+        run: |
+          foreach ($file in 'signed/RoCore.exe','signed/RoCoreTools.exe') {
+            $sig = Get-AuthenticodeSignature -LiteralPath $file
+            if ($sig.Status -ne 'Valid' -or $sig.SignatureType -ne 'Authenticode' -or !$sig.TimeStamperCertificate) {
+              throw "Missing or invalid timestamped signature for $file"
+            }
+            if ($sig.SignerCertificate.GetNameInfo('SimpleName', $false) -cne $env:PUBLISHER) { throw "Unexpected publisher for $file" }
+            Get-FileHash -LiteralPath $file -Algorithm SHA256 | Format-List
+          }
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: RoCore-win-x64-signed
+          if-no-files-found: error
+          path: signed/RoCore.exe
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: RoCoreTools-win-x64-signed
+          if-no-files-found: error
+          path: signed/RoCoreTools.exe
+)) { throw 'Invalid setting hidden' }
+          '{"FIntDebugForceMSAASamples":"2","FIntDebugForceMSAASamples":"4"}' | Set-Content $path
+          & .\publish\RoCoreTools.exe settings $path
+          if ($LASTEXITCODE -ne 1) { throw 'Duplicate settings accepted' }
+          Write-Host 'PASS read-only saved settings report'
           $path = Join-Path $dir 'new folder\ClientAppSettings.json'
           $menu = ' ' | & .\publish\RoCoreTools.exe
           if ($LASTEXITCODE -ne 0 -or !($menu -match 'RoCore Tools')) { throw 'Menu failure' }
