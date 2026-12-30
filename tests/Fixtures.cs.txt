@@ -1,0 +1,47 @@
+// Run in a separate project linked to Renderer.cs. Never uses the user's Roblox folders.
+string root = Directory.CreateTempSubdirectory("RoCore-").FullName;
+try
+{
+    void Check(bool pass, string label)
+    {
+        if (!pass) throw new Exception(label);
+        Console.WriteLine("PASS " + label);
+    }
+    void Touch(string name)
+    {
+        string path = Path.Combine(root, name);
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        File.WriteAllText(path, "");
+    }
+    Touch(@"Roblox\Versions\version-old\RobloxStudioBeta.exe");
+    Touch(@"Bloxstrap\Settings.json");
+    Check(Renderer.FindTargets(root).Count == 0, "ignore Studio and leftover Bloxstrap settings");
+    Touch(@"Roblox\Versions\version-a\RobloxPlayerBeta.exe");
+    Check(Renderer.FindTargets(root).Single() == Path.Combine(root, @"Roblox\Versions\version-a\ClientSettings\ClientAppSettings.json"), "desktop player");
+    Touch(@"Roblox\Versions\version-b\RobloxPlayerBeta.exe");
+    Touch(@"Bloxstrap\Bloxstrap.exe");
+    Check(Renderer.FindTargets(root).Count == 3, "multiple versions and launcher");
+    Check(Renderer.Status(root) == 2, "missing logs");
+    string folder = Directory.CreateDirectory(Path.Combine(root, "Roblox", "logs")).FullName;
+    const string dx = "[FLog::Graphics] D3D11 Adapter: Intel";
+    const string vk = "[FLog::Graphics] Vulkan: swapchain images 3";
+    string old = Path.Combine(folder, "old_Player_xyz.log");
+    File.WriteAllText(old, dx);
+    File.SetLastWriteTimeUtc(old, DateTime.UtcNow.AddHours(-1));
+    File.WriteAllText(Path.Combine(folder, "new_Studio_xyz.log"), dx);
+    foreach (var (line, expected) in new[] {
+        (dx, "DirectX 11"), (vk, "Vulkan"), ("[FLog::Graphics] GL Renderer: Intel", "OpenGL"),
+        (dx + "\n" + vk, "Unknown"), ("[FLog::Graphics] Vulkan failed", "Unknown"),
+        ("FFlagDebugGraphicsPreferVulkan=True", "Unknown") })
+    {
+        File.WriteAllText(Path.Combine(folder, "new_Player_xyz.log"), line);
+        var terminal = Console.Out;
+        using var output = new StringWriter();
+        Console.SetOut(output);
+        int code;
+        try { code = Renderer.Status(root); }
+        finally { Console.SetOut(terminal); }
+        Check(output.ToString().Contains(expected) && code == (expected == "Unknown" ? 2 : 0), expected);
+    }
+}
+finally { Directory.Delete(root, true); }

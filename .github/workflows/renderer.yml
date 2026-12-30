@@ -6,11 +6,21 @@ jobs:
   renderer:
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+      - uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1
         with:
           dotnet-version: '8.0.x'
-      - run: dotnet build -c Release
+      - run: dotnet build -c Release -warnaserror
+      - name: Test target discovery and log interpretation with fixtures
+        shell: pwsh
+        run: |
+          $test = Join-Path $env:RUNNER_TEMP 'RendererTests'
+          dotnet new console --no-restore --framework net8.0 -o $test
+          if ($LASTEXITCODE) { throw "Test project creation failed" }
+          Copy-Item Renderer.cs $test
+          Copy-Item tests/Fixtures.cs.txt (Join-Path $test 'Program.cs')
+          dotnet run --project $test -c Release
+      - run: dotnet publish -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -o publish
       - name: Test renderer preferences
         shell: pwsh
         run: |
@@ -19,7 +29,7 @@ jobs:
           $path = Join-Path $dir 'ClientAppSettings.json'
           '{"OtherFlag":"keep","FFlagDebugGraphicsPreferOpenGL":"True"}' | Set-Content $path
           function Apply($mode) {
-            dotnet run --no-build -c Release -- $mode $path
+            & .\publish\RoCore.exe $mode $path
             if ($LASTEXITCODE -ne 0) { throw "Apply failed: $mode" }
           }
           Apply vulkan
@@ -40,11 +50,28 @@ jobs:
           if ($s.OtherFlag -ne 'keep' -or @($s.PSObject.Properties.Name | Where-Object { $_ -like 'FFlagDebugGraphicsPrefer*' }).Count -ne 0) { throw 'Reset failed' }
           'invalid json' | Set-Content $path
           $hash = (Get-FileHash $path).Hash
-          dotnet run --no-build -c Release -- vulkan $path
+          & .\publish\RoCore.exe vulkan $path
           if ($LASTEXITCODE -eq 0 -or (Get-FileHash $path).Hash -ne $hash) { throw 'Malformed configuration not protected' }
+          if ($count -ne 1) { throw "Missing original backup" }
+          $string = '{"FFlagDebugGraphicsPreferVulkan":"True","keep":123}'
+          Set-Content $path $string -Encoding utf8BOM
+          $hash = (Get-FileHash $path).Hash
+          Apply vulkan
+          if ((Get-FileHash $path).Hash -ne $hash) { throw "Rewrote existing string" }
+          Apply auto
+          if ((Get-Content $path -Raw | ConvertFrom-Json).keep -ne 123) { throw "BOM data loss" }
+          $path = Join-Path $dir 'new folder\ClientAppSettings.json'
+          Apply auto
+          if (Test-Path $path) { throw "Unnecessary file" }
+          Apply vulkan
+          if (!(Test-Path $path)) { throw "Missing new file" }
+          $menu = ' ' | & .\publish\RoCore.exe
+          if ($LASTEXITCODE -ne 0 -or !($menu -match 'Smart Renderer')) { throw 'Menu failure' }
+          $times = 1..7 | ForEach-Object { (Measure-Command { Apply vulkan }).TotalMilliseconds }
+          Write-Host "Median unchanged launch ms (7 runs): $(($times | Sort-Object)[3])"
+          Get-FileHash .\publish\RoCore.exe -Algorithm SHA256 | Format-List
           exit 0
-      - run: dotnet publish -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -o publish
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         with:
           name: RoCore-win-x64
           path: publish/
