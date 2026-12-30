@@ -51,6 +51,12 @@ try
         (new string('\n', 5100) + dx, "DirectX 11"),
         ("[FLog::Graphics]\t GL Renderer: Intel", "OpenGL"),
         (dx + new string('\n', 5200) + vk, "Unknown"),
+        (new string('x', 8182) + dx + "\r\n", "DirectX 11"),
+        (new string('x', 8191) + "\r\n" + vk, "Vulkan"),
+        (new string('x', 8200) + dx + "\n" + vk, "Unknown"),
+        (new string('x', 8192) + "\r" + vk, "Vulkan"),
+        (string.Concat(Enumerable.Repeat("x\r\n", 49999)) + dx, "DirectX 11"),
+        (new string('\n', 50000) + dx, "Unknown"),
         (dx, "DirectX 11"), (vk, "Vulkan"), ("[FLog::Graphics] GL Renderer: Intel", "OpenGL"),
         (dx + "\n" + vk, "Unknown"), ("[FLog::Graphics] Vulkan failed", "Unknown"),
         ("FFlagDebugGraphicsPreferVulkan=True", "Unknown") })

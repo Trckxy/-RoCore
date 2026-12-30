@@ -7,6 +7,8 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          fetch-depth: 2
       - uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1
         with:
           dotnet-version: '10.0.x'
@@ -19,6 +21,14 @@ jobs:
           if ($LASTEXITCODE) { throw "Test project creation failed" }
           Copy-Item Renderer.cs,CpuTest.cs $test
           Copy-Item tests/Fixtures.cs.txt (Join-Path $test 'Program.cs')
+          dotnet run --project $test -c Release
+      - name: Compare log scanning against previous commit
+        if: github.event_name == 'push' && contains(github.event.head_commit.message, '[log-perf]')
+        shell: pwsh
+        run: |
+          $test = Join-Path $env:RUNNER_TEMP 'RendererTests'
+          git show HEAD^:Renderer.cs | ForEach-Object { $_ -replace 'static class Renderer\b','static class PreviousRenderer' } | Set-Content (Join-Path $test 'Previous.cs')
+          Copy-Item tests/LogPerf.cs.txt (Join-Path $test 'Program.cs')
           dotnet run --project $test -c Release
       - name: Build trimmed reference for startup comparison
         if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[startup]')
@@ -112,7 +122,7 @@ jobs:
           if ($LASTEXITCODE -ne 0 -or @($status -match 'Unknown renderer').Count -ne 2) { throw 'Missing-log status failed' }
           if (!($menu -match 'Unknown renderer') -or ($menu -match 'OpenGL')) { throw 'Automatic check or menu failed' }
           $back = @('2','','') | & .\publish\RoCoreTools.exe
-          if ($LASTEXITCODE -ne 0 -or !($back -match 'OpenGL')) { throw 'Back failed' }
+          if ($LASTEXITCODE -ne 0 -or !($back -match 'OpenGL') -or @($back -match 'Unknown renderer').Count -ne 1) { throw 'Back failed' }
           $cancel = @('2','3') | & .\publish\RoCoreTools.exe 2>&1
           if ($LASTEXITCODE -ne 1 -or !($cancel -match 'No desktop Player found')) { throw 'Unexpected installation detection' }
           $cpu = '4' | & .\publish\RoCoreTools.exe 2>&1

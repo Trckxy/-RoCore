@@ -68,12 +68,13 @@ internal static class Renderer
         string? found = null;
         const string marker = "[FLog::Graphics]";
         int graphicsLines = 0;
-        for (int i = 0; i < 50_000 && reader.ReadLine() is string line; i++)
+        var lines = new LogLines(reader, stackalloc char[8192]);
+        for (int i = 0; i < 50_000 && lines.Next(out var line); i++)
         {
             int index = line.IndexOf(marker, StringComparison.OrdinalIgnoreCase);
             if (index < 0) continue;
             graphicsLines++;
-            var message = line.AsSpan(index + marker.Length).TrimStart();
+            var message = line[(index + marker.Length)..].TrimStart();
             string current;
             if (message.StartsWith("D3D11 Adapter:", StringComparison.OrdinalIgnoreCase))
                 current = "DirectX 11";
@@ -99,5 +100,51 @@ internal static class Renderer
         }
         Console.WriteLine($"Likely renderer: {found}");
         return 0;
+    }
+
+    // Reuse one buffer for normal lines. Preserve the remainder across reads.
+    private ref struct LogLines(StreamReader reader, Span<char> buffer)
+    {
+        private int start, end;
+        private bool afterCr;
+
+        public bool Next(out ReadOnlySpan<char> line)
+        {
+            while (true)
+            {
+                if (afterCr && start < end)
+                {
+                    if (buffer[start] == '\n') start++;
+                    afterCr = false;
+                }
+                var remaining = buffer[start..end];
+                int split = remaining.IndexOfAny('\r', '\n');
+                if (split >= 0)
+                {
+                    line = remaining[..split];
+                    afterCr = remaining[split] == '\r';
+                    start += split + 1;
+                    return true;
+                }
+
+                if (remaining.Length == buffer.Length)
+                {
+                    // Unusually long line. Let StreamReader consume through its delimiter.
+                    line = string.Concat(remaining, reader.ReadLine().AsSpan());
+                    start = end = 0;
+                    return true;
+                }
+
+                remaining.CopyTo(buffer);
+                start = 0;
+                int read = reader.ReadBlock(buffer[remaining.Length..]);
+                end = remaining.Length + read;
+                if (read > 0) continue;
+
+                line = buffer[..end];
+                end = 0;
+                return !line.IsEmpty;
+            }
+        }
     }
 }

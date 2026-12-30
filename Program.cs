@@ -9,19 +9,14 @@ try
     if (interactive)
     {
         Console.WriteLine("RoCore Tools\n");
+        CheckRenderer();
         while (true)
         {
-            try { Renderer.Status(); }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-            {
-                Console.WriteLine("Can't read the Player log. Close Roblox and check again.");
-            }
-
             Console.WriteLine("\n1  Check again\n2  Change renderer\n3  Compare FPS from CSVs\n4  Measure Roblox CPU usage");
             Console.Write("Choose a number or press Enter to exit: ");
             string? choice = Console.ReadLine()?.Trim();
             if (string.IsNullOrEmpty(choice)) { interactive = false; return 0; }
-            if (choice == "1") continue;
+            if (choice == "1") { CheckRenderer(); continue; }
             if (choice == "4") return CpuTest.Run();
             if (choice == "3")
             {
@@ -68,6 +63,15 @@ finally
     {
         Console.Write("Press Enter to close.");
         Console.ReadLine();
+    }
+}
+
+static void CheckRenderer()
+{
+    try { Renderer.Status(); }
+    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+    {
+        Console.WriteLine("Can't read the Player log. Close Roblox and check again.");
     }
 }
 
