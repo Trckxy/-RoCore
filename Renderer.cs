@@ -79,7 +79,8 @@ internal static class Renderer
         string? found = null;
         int graphicsLines = 0;
         var lines = new LogLines(reader, stackalloc char[8192]);
-        for (int i = 0; i < 50_000 && lines.Next(out var line); i++)
+        int scanned = 0;
+        for (; scanned < LogLineLimit && lines.Next(out var line); scanned++)
         {
             int index = line.IndexOf(marker, StringComparison.OrdinalIgnoreCase);
             if (index < 0) continue;
@@ -101,7 +102,7 @@ internal static class Renderer
             }
             found = current;
         }
-        if (lines.LimitReached)
+        if (lines.LimitReached || (scanned == LogLineLimit && lines.HasMore()))
         {
             Console.WriteLine("Unknown renderer. The Player log exceeded the scan limit.");
             return 2;
@@ -117,6 +118,7 @@ internal static class Renderer
         return 0;
     }
 
+    private const int LogLineLimit = 50_000;
     internal const int LogCharacterLimit = 4 * 1024 * 1024;
     private const string marker = "[FLog::Graphics]";
 
@@ -128,6 +130,20 @@ internal static class Renderer
         private bool afterCr;
         private int remainingBudget = LogCharacterLimit;
         public bool LimitReached { get; private set; }
+
+        public bool HasMore()
+        {
+            // A final CRLF counts as one separator, including across buffer fills.
+            if (start < end)
+            {
+                if (!afterCr || buffer[start] != '\n' || start + 1 < end) return true;
+            }
+            else if (afterCr && reader.Peek() == '\n')
+            {
+                reader.Read();
+            }
+            return reader.Peek() >= 0;
+        }
 
         public bool Next(out ReadOnlySpan<char> line)
         {
