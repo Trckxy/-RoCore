@@ -82,8 +82,8 @@ internal static class Renderer
         int scanned = 0;
         for (; scanned < LogLineLimit && lines.Next(out var line); scanned++)
         {
-            int index = line.IndexOf(marker, StringComparison.OrdinalIgnoreCase);
-            if (index < 0) continue;
+            int index = line.IndexOf(ChannelPrefix, StringComparison.OrdinalIgnoreCase);
+            if (index < 0 || !line[index..].StartsWith(marker, StringComparison.OrdinalIgnoreCase)) continue;
             graphicsLines++;
             var message = line[(index + marker.Length)..].TrimStart();
             string current;
@@ -120,6 +120,7 @@ internal static class Renderer
 
     private const int LogLineLimit = 50_000;
     internal const int LogCharacterLimit = 4 * 1024 * 1024;
+    private const string ChannelPrefix = "[FLog::";
     private const string marker = "[FLog::Graphics]";
 
     // Reuse one buffer for normal lines. Preserve the remainder across reads.
@@ -166,18 +167,27 @@ internal static class Renderer
 
                 if (remaining.Length == buffer.Length)
                 {
-                    // Keep a possible split marker, or the first marker and enough
-                    // of its message to match every renderer prefix. Stay on this line.
-                    int index = remaining.IndexOf(marker, StringComparison.OrdinalIgnoreCase);
+                    // Keep the first channel even on long lines. A message may quote
+                    // another channel, but only the original channel identifies the entry.
+                    int index = remaining.IndexOf(ChannelPrefix, StringComparison.OrdinalIgnoreCase);
                     if (index < 0)
-                        remaining = remaining[^(marker.Length - 1)..];
+                        remaining = remaining[^(ChannelPrefix.Length - 1)..];
                     else
                     {
-                        var message = remaining[(index + marker.Length)..].TrimStart();
-                        int keep = Math.Min(message.Length, 32);
-                        marker.AsSpan().CopyTo(buffer);
-                        message[..keep].CopyTo(buffer[marker.Length..]);
-                        remaining = buffer[..(marker.Length + keep)];
+                        remaining = remaining[index..];
+                        if (remaining.Length >= marker.Length)
+                        {
+                            if (!remaining.StartsWith(marker, StringComparison.OrdinalIgnoreCase))
+                                remaining = remaining[..marker.Length];
+                            else
+                            {
+                                var message = remaining[marker.Length..].TrimStart();
+                                int keep = Math.Min(message.Length, 32);
+                                marker.AsSpan().CopyTo(buffer);
+                                message[..keep].CopyTo(buffer[marker.Length..]);
+                                remaining = buffer[..(marker.Length + keep)];
+                            }
+                        }
                     }
                 }
 

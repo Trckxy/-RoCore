@@ -75,6 +75,10 @@ try
         (new string('\n', 50000) + dx, "Unknown"),
         (dx, "DirectX 11"), (vk, "Vulkan"), ("[FLog::Graphics] GL Renderer: Intel", "OpenGL"),
         (dx + "\n" + vk, "Unknown"), ("[FLog::Graphics] Vulkan failed", "Unknown"),
+        ("[FLog::Output] quoted " + dx, "Unknown"),
+        (dx + "\n[FLog::Output] quoted " + vk, "DirectX 11"),
+        ("[FLog::Output]" + new string(' ', 100_000) + vk, "Unknown"),
+        (new string('x', 8189) + "[FLog::Output]" + new string(' ', 100_000) + dx, "Unknown"),
         ("FFlagDebugGraphicsPreferVulkan=True", "Unknown") })
     {
         File.WriteAllText(Path.Combine(folder, "new_Player_xyz.log"), line);
