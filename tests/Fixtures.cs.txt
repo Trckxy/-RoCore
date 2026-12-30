@@ -52,6 +52,8 @@ try
         ("[FLog::Graphics]\t GL Renderer: Intel", "OpenGL"),
         (dx + new string('\n', 5200) + vk, "Unknown"),
         (new string('x', 2_000_000) + dx, "DirectX 11"),
+        (new string('x', Renderer.LogCharacterLimit - dx.Length) + dx, "DirectX 11"),
+        (dx + "\n" + new string('x', Renderer.LogCharacterLimit) + vk, "Unknown"),
         (dx + new string('x', 100_000) + vk, "DirectX 11"),
         ("[FLog::Graphics]" + new string(' ', 90_000) + "GL Renderer: Intel", "OpenGL"),
         (new string('x', 8172) + vk + "\r\n" + dx, "Unknown"),

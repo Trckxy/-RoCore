@@ -90,6 +90,11 @@ internal static class Renderer
             }
             found = current;
         }
+        if (lines.LimitReached)
+        {
+            Console.WriteLine("Unknown renderer. The Player log exceeded the scan limit.");
+            return 2;
+        }
         if (found == null)
         {
             Console.WriteLine(graphicsLines == 0
@@ -101,6 +106,7 @@ internal static class Renderer
         return 0;
     }
 
+    internal const int LogCharacterLimit = 4 * 1024 * 1024;
     private const string marker = "[FLog::Graphics]";
 
     // Reuse one buffer for normal lines. Preserve the remainder across reads.
@@ -109,6 +115,8 @@ internal static class Renderer
         private readonly Span<char> buffer = storage;
         private int start, end;
         private bool afterCr;
+        private int remainingBudget = LogCharacterLimit;
+        public bool LimitReached { get; private set; }
 
         public bool Next(out ReadOnlySpan<char> line)
         {
@@ -148,7 +156,15 @@ internal static class Renderer
 
                 remaining.CopyTo(buffer);
                 start = 0;
-                int read = reader.ReadBlock(buffer[remaining.Length..]);
+                if (remainingBudget == 0 && reader.Peek() >= 0)
+                {
+                    LimitReached = true;
+                    line = default;
+                    return false;
+                }
+                int capacity = Math.Min(buffer.Length - remaining.Length, remainingBudget);
+                int read = reader.ReadBlock(buffer.Slice(remaining.Length, capacity));
+                remainingBudget -= read;
                 end = remaining.Length + read;
                 if (read > 0) continue;
 

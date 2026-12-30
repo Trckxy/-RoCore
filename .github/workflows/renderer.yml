@@ -203,7 +203,10 @@ jobs:
           $folder = Join-Path ([Environment]::GetFolderPath('Programs')) 'Roblox'
           $link = Join-Path $folder 'Roblox Player.lnk'
           if (Test-Path $link) { throw 'Refusing to replace an existing shortcut' }
-          New-Item -Force -ItemType Directory $folder | Out-Null
+          $commonFolder = Join-Path ([Environment]::GetFolderPath('CommonPrograms')) 'Roblox'
+          $commonLink = Join-Path $commonFolder 'Roblox Player.lnk'
+          if (Test-Path $commonLink) { throw 'Refusing to replace a shared shortcut' }
+          New-Item -Force -ItemType Directory $folder,$commonFolder | Out-Null
           $target = Join-Path $env:RUNNER_TEMP 'launch check\ClientAppSettings.json'
           try {
             $shortcut = (New-Object -ComObject WScript.Shell).CreateShortcut($link)
@@ -251,9 +254,18 @@ jobs:
             for ($i = 0; $i -lt 100 -and !(Test-Path $target); $i++) { Start-Sleep -Milliseconds 100 }
             if (!(Test-Path $target)) { throw 'Stand-in did not run' }
             if ((Get-Content $target -Raw | ConvertFrom-Json).FFlagDebugGraphicsPreferD3D11 -ne $true) { throw 'Shortcut arguments lost' }
+            Move-Item -LiteralPath $link -Destination $commonLink
+            Remove-Item -LiteralPath $target
+            $shared = Start-Process -FilePath $exe -PassThru
+            if (!$shared.WaitForExit(15000) -or $shared.ExitCode -ne 0) { throw 'Shared shortcut launcher failed' }
+            for ($i=0; $i -lt 100 -and !(Test-Path $target); $i++) { Start-Sleep -Milliseconds 100 }
+            if (!(Test-Path $target) -or (Get-Content $target -Raw | ConvertFrom-Json).FFlagDebugGraphicsPreferD3D11 -ne $true) {
+              throw 'Shared shortcut did not apply the fixture settings'
+            }
+            Write-Host 'PASS shared shortcut opens when the user shortcut is absent'
             Get-FileHash $exe -Algorithm SHA256 | Format-List
           } finally {
-            Remove-Item -LiteralPath $link -ErrorAction SilentlyContinue
+            Remove-Item -LiteralPath $link,$commonLink -ErrorAction SilentlyContinue
           }
       - name: Confirm unsigned build inputs and test Windows signature detection
         shell: pwsh
