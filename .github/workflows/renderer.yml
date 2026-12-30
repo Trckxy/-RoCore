@@ -388,11 +388,7 @@ jobs:
               throw 'Shared shortcut did not apply the fixture settings'
             }
             Write-Host 'PASS shared shortcut opens when the user shortcut is absent'
-            $invalidExe = Join-Path $output 'InvalidShortcutTarget.exe'
-            Set-Content -LiteralPath $invalidExe -Value 'This fixture is not a valid executable.'
-            $invalidShortcut = (New-Object -ComObject WScript.Shell).CreateShortcut($link)
-            $invalidShortcut.TargetPath = $invalidExe
-            $invalidShortcut.Save()
+            Set-Content -LiteralPath $link -Value 'This fixture is not a valid Windows shortcut.'
             Remove-Item -LiteralPath $target
             $recovered = Start-Process -FilePath $exe -PassThru
             if (!$recovered.WaitForExit(15000) -or $recovered.ExitCode -ne 0) { throw 'Broken user shortcut fallback failed' }
