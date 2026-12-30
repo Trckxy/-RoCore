@@ -7,8 +7,6 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
-        with:
-          fetch-depth: 3
       - uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1
         with:
           dotnet-version: '10.0.x'
@@ -27,7 +25,10 @@ jobs:
         shell: pwsh
         run: |
           $test = Join-Path $env:RUNNER_TEMP 'RendererTests'
-          git show f31e02f904299bd77393c9a423b9768327691593:Renderer.cs | ForEach-Object { $_ -replace 'static class Renderer\b','static class PreviousRenderer' } | Set-Content (Join-Path $test 'Previous.cs')
+          $baseline = 'f31e02f904299bd77393c9a423b9768327691593'
+          git fetch --no-tags --depth=1 origin $baseline
+          if ($LASTEXITCODE) { throw 'Could not load 0.4.2 baseline' }
+          git show "${baseline}:Renderer.cs" | ForEach-Object { $_ -replace 'static class Renderer\b','static class PreviousRenderer' } | Set-Content (Join-Path $test 'Previous.cs')
           Copy-Item tests/LogPerf.cs.txt (Join-Path $test 'Program.cs')
           dotnet run --project $test -c Release
       - name: Build trimmed reference for startup comparison
