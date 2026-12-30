@@ -115,6 +115,13 @@ jobs:
                 }
               }
             }
+            if ($preset.Value.ContainsKey('DFIntTextureQualityOverride')) {
+              $report = & .\publish\RoCoreTools.exe settings $path
+              if ($LASTEXITCODE -ne 0 -or $report -notcontains 'DFFlagTextureQualityOverrideEnabled = True' -or $report -notcontains "DFIntTextureQualityOverride = $($preset.Value.DFIntTextureQualityOverride)") {
+                throw "Could not distinguish the saved $($preset.Key) texture settings"
+              }
+              Write-Host "PASS saved $($preset.Key) texture level is reported"
+            }
             Write-Host "PASS $($preset.Key) preset survives renderer changes"
           }
           $path = Join-Path $dir 'new folder\ClientAppSettings.json'
@@ -130,9 +137,9 @@ jobs:
           if ($LASTEXITCODE -ne 0 -or $report -notcontains 'DFIntCSGLevelOfDetailSwitchingDistance = 200' -or $report -notcontains 'DFIntCSGLevelOfDetailSwitchingDistanceL12 = 300' -or $report -notcontains 'FIntDebugForceMSAASamples = 2' -or ($report -match 'marker-do-not-print') -or (Get-FileHash $path).Hash -ne $originalHash) {
             throw 'Saved settings report was inaccurate or modified the file'
           }
-          '{"FIntDebugForceMSAASamples":"bad"}' | Set-Content $path
+          '{"DFFlagTextureQualityOverrideEnabled":false,"DFIntTextureQualityOverride":2,"FIntDebugForceMSAASamples":"bad"}' | Set-Content $path
           $report = & .\publish\RoCoreTools.exe settings $path
-          if ($LASTEXITCODE -ne 0 -or $report -notcontains 'FIntDebugForceMSAASamples = invalid integer') { throw 'Invalid setting hidden' }
+          if ($LASTEXITCODE -ne 0 -or $report -notcontains 'FIntDebugForceMSAASamples = invalid integer' -or $report -notcontains 'DFFlagTextureQualityOverrideEnabled = False' -or $report -notcontains 'DFIntTextureQualityOverride = 2') { throw 'Incorrect typed settings report' }
           '{"FIntDebugForceMSAASamples":"2","FIntDebugForceMSAASamples":"4"}' | Set-Content $path
           & .\publish\RoCoreTools.exe settings $path
           if ($LASTEXITCODE -ne 1) { throw 'Duplicate settings accepted' }

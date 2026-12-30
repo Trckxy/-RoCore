@@ -13,7 +13,7 @@ try
         CheckRenderer();
         while (true)
         {
-            Console.WriteLine("\n1  Check again\n2  Change renderer\n3  Compare FPS from CSVs\n4  Measure Roblox CPU usage\n5  Check saved LOD and MSAA");
+            Console.WriteLine("\n1  Check again\n2  Change renderer\n3  Compare FPS from CSVs\n4  Measure Roblox CPU usage\n5  Check saved LOD, textures and MSAA");
             Console.Write("Choose a number or press Enter to exit: ");
             string? choice = Console.ReadLine()?.Trim();
             if (string.IsNullOrEmpty(choice)) { interactive = false; return 0; }
@@ -128,8 +128,24 @@ static int ShowSavedSettings(string path, DateTime? startedUtc = null)
         var settings = document.RootElement;
         if (settings.ValueKind != JsonValueKind.Object)
             throw new InvalidDataException("Expected JSON object.");
+        const string textureEnabled = "DFFlagTextureQualityOverrideEnabled";
+        if (!settings.TryGetProperty(textureEnabled, out var toggle))
+            Console.WriteLine($"{textureEnabled} = unset");
+        else
+        {
+            string value = toggle.ValueKind switch
+            {
+                JsonValueKind.True => "True",
+                JsonValueKind.False => "False",
+                JsonValueKind.String when bool.TryParse(toggle.GetString(), out bool enabled) => enabled.ToString(),
+                _ => "invalid boolean"
+            };
+            Console.WriteLine($"{textureEnabled} = {value}");
+        }
+
         ReadOnlySpan<string> flags =
         [
+            "DFIntTextureQualityOverride",
             "DFIntCSGLevelOfDetailSwitchingDistance",
             "DFIntCSGLevelOfDetailSwitchingDistanceL12",
             "DFIntCSGLevelOfDetailSwitchingDistanceL23",
