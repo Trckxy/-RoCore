@@ -180,6 +180,19 @@ jobs:
           if ((Get-FileHash $path).Hash -ne $before) { throw 'Timing test changed settings' }
           Get-FileHash .\publish\RoCoreTools.exe -Algorithm SHA256 | Format-List
           exit 0
+      - name: Publish Build 22 launcher for repeat activation timing
+        if: github.event_name == 'push' && contains(github.event.head_commit.message, '[launch-perf]')
+        shell: pwsh
+        run: |
+          $base = 'ab3b186a168c7319ba721da9aec24db6ef364273'
+          git fetch --no-tags --depth=1 origin $base
+          if ($LASTEXITCODE) { throw 'Could not fetch launcher baseline' }
+          $reference = New-Item -ItemType Directory (Join-Path $env:RUNNER_TEMP 'launcher-reference')
+          foreach ($file in 'RoCore.csproj','Launcher.cs') {
+            git show "${base}:$file" | Set-Content (Join-Path $reference $file)
+            if ($LASTEXITCODE) { throw "Could not read baseline $file" }
+          }
+          dotnet publish (Join-Path $reference 'RoCore.csproj') -c Release -r win-x64 --self-contained true -p:PublishAot=true -o launcher-reference
       - name: Test double-click launch with an isolated stand-in shortcut
         shell: pwsh
         timeout-minutes: 4
@@ -246,6 +259,27 @@ jobs:
               Start-Sleep -Milliseconds 500
               if ([ViewState]::IsIconic($window.MainWindowHandle) -or (Test-Path $target)) { throw 'Repeat activation changed the window or launched a shortcut' }
               Write-Host 'PASS running Player remains open on repeat activation'
+              if (Test-Path .\launcher-reference\RoCore.exe) {
+                $paths = (Resolve-Path .\launcher-reference\RoCore.exe).Path,$exe
+                $times = @(@(),@())
+                for ($iteration = -2; $iteration -lt 20; $iteration++) {
+                  foreach ($offset in 0,1) {
+                    $variant = ($iteration + $offset + 2) % 2
+                    $watch = [Diagnostics.Stopwatch]::StartNew()
+                    $repeat = Start-Process -FilePath $paths[$variant] -PassThru
+                    if (!$repeat.WaitForExit(10000) -or $repeat.ExitCode -ne 0) { throw 'Timed activation failed' }
+                    $watch.Stop()
+                    $repeat.Dispose()
+                    if ($iteration -ge 0) { $times[$variant] += $watch.Elapsed.TotalMilliseconds }
+                  }
+                }
+                if (Test-Path $target) { throw 'Timed activation started a shortcut' }
+                foreach ($variant in 0,1) {
+                  $sorted = $times[$variant] | Sort-Object
+                  $label = @('Build 22','Current')[$variant]
+                  Write-Host "Repeat activation $label median ms $(($sorted[9]+$sorted[10])/2) p95 ms $($sorted[18]) bytes $((Get-Item $paths[$variant]).Length)"
+                }
+              }
             } finally {
               if (!$window.HasExited) { $window.Kill(); $window.WaitForExit() }
             }
