@@ -2,6 +2,17 @@ internal static class Renderer
 {
     private static readonly string Local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
 
+    internal const string Direct3D11Flag = "FFlagDebugGraphicsPreferD3D11";
+    internal const string VulkanFlag = "FFlagDebugGraphicsPreferVulkan";
+    internal const string OpenGLFlag = "FFlagDebugGraphicsPreferOpenGL";
+
+    internal static readonly (string Flag, string Name)[] Preferences =
+    [
+        (Direct3D11Flag, "DirectX 11"),
+        (VulkanFlag, "Vulkan"),
+        (OpenGLFlag, "OpenGL")
+    ];
+
     internal static List<string> FindTargets(string? root = null)
     {
         root ??= Local;

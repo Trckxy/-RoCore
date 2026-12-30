@@ -13,7 +13,7 @@ try
         CheckRenderer();
         while (true)
         {
-            Console.WriteLine("\n1  Check again\n2  Change renderer\n3  Compare FPS from CSVs\n4  Measure Roblox CPU usage\n5  Check saved LOD, textures and MSAA");
+            Console.WriteLine("\n1  Check again\n2  Change renderer\n3  Compare FPS from CSVs\n4  Measure Roblox CPU usage\n5  Check saved renderer, LOD, textures and MSAA");
             Console.Write("Choose a number or press Enter to exit: ");
             string? choice = Console.ReadLine()?.Trim();
             if (string.IsNullOrEmpty(choice)) { interactive = false; return 0; }
@@ -128,19 +128,14 @@ static int ShowSavedSettings(string path, DateTime? startedUtc = null)
         var settings = document.RootElement;
         if (settings.ValueKind != JsonValueKind.Object)
             throw new InvalidDataException("Expected JSON object.");
+        Console.WriteLine($"Saved renderer preference: {SavedRendererPreference(settings)}");
+
         const string textureEnabled = "DFFlagTextureQualityOverrideEnabled";
         if (!settings.TryGetProperty(textureEnabled, out var toggle))
             Console.WriteLine($"{textureEnabled} = unset");
         else
         {
-            string value = toggle.ValueKind switch
-            {
-                JsonValueKind.True => "True",
-                JsonValueKind.False => "False",
-                JsonValueKind.String when bool.TryParse(toggle.GetString(), out bool enabled) => enabled.ToString(),
-                _ => "invalid boolean"
-            };
-            Console.WriteLine($"{textureEnabled} = {value}");
+            Console.WriteLine($"{textureEnabled} = {SavedBoolean(toggle)?.ToString() ?? "invalid boolean"}");
         }
 
         ReadOnlySpan<string> flags =
@@ -172,16 +167,38 @@ static int ShowSavedSettings(string path, DateTime? startedUtc = null)
     return 0;
 }
 
+static bool? SavedBoolean(JsonElement value) => value.ValueKind switch
+{
+    JsonValueKind.True => true,
+    JsonValueKind.False => false,
+    JsonValueKind.String when bool.TryParse(value.GetString(), out bool enabled) => enabled,
+    _ => null
+};
+
+static string SavedRendererPreference(JsonElement settings)
+{
+    string? requested = null;
+    bool invalid = false;
+    foreach (var (flag, name) in Renderer.Preferences)
+    {
+        if (!settings.TryGetProperty(flag, out var setting)) continue;
+        bool? enabled = SavedBoolean(setting);
+        if (enabled == null) invalid = true;
+        if (enabled != true) continue;
+        if (requested != null) return "conflicting flags";
+        requested = name;
+    }
+    return invalid ? "invalid flag value" : requested ?? "Automatic";
+}
+
 static int Apply(string mode, string path)
 {
-    const string prefix = "FFlagDebugGraphicsPrefer";
-    string[] flags = [prefix + "D3D11", prefix + "Vulkan", prefix + "OpenGL"];
     string? selected = mode.ToLowerInvariant() switch
     {
         "auto" => null,
-        "d3d11" => flags[0],
-        "vulkan" => flags[1],
-        "opengl" => flags[2],
+        "d3d11" => Renderer.Direct3D11Flag,
+        "vulkan" => Renderer.VulkanFlag,
+        "opengl" => Renderer.OpenGLFlag,
         _ => throw new ArgumentException("Unknown renderer.")
     };
     if (!Path.GetFileName(path).Equals("ClientAppSettings.json", StringComparison.OrdinalIgnoreCase))
@@ -205,7 +222,7 @@ static int Apply(string mode, string path)
         ? JsonNode.Parse(json, documentOptions: new() { AllowDuplicateProperties = false }) as JsonObject ?? throw new InvalidDataException("Expected JSON object")
         : new();
     bool changed = false;
-    foreach (string flag in flags)
+    foreach (var (flag, _) in Renderer.Preferences)
     {
         if (flag != selected)
             changed |= settings.Remove(flag);

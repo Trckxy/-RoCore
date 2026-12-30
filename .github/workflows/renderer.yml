@@ -143,6 +143,22 @@ jobs:
           '{"FIntDebugForceMSAASamples":"2","FIntDebugForceMSAASamples":"4"}' | Set-Content $path
           & .\publish\RoCoreTools.exe settings $path
           if ($LASTEXITCODE -ne 1) { throw 'Duplicate settings accepted' }
+          $cases = @(
+            @('{}', 'Automatic'),
+            @('{"FFlagDebugGraphicsPreferD3D11":"True","FFlagDebugGraphicsPreferVulkan":false}', 'DirectX 11'),
+            @('{"FFlagDebugGraphicsPreferVulkan":true}', 'Vulkan'),
+            @('{"FFlagDebugGraphicsPreferOpenGL":true}', 'OpenGL'),
+            @('{"FFlagDebugGraphicsPreferVulkan":"True","FFlagDebugGraphicsPreferD3D11":true}', 'conflicting flags'),
+            @('{"FFlagDebugGraphicsPreferVulkan":1}', 'invalid flag value')
+          )
+          foreach ($case in $cases) {
+            Set-Content $path $case[0]
+            $report = & .\publish\RoCoreTools.exe settings $path
+            if ($LASTEXITCODE -ne 0 -or $report -notcontains "Saved renderer preference: $($case[1])") {
+              throw "Incorrect renderer preference: $($case[1])"
+            }
+          }
+          Write-Host 'PASS saved renderer preferences and conflicts are identified'
           Write-Host 'PASS read-only saved settings report'
           $path = Join-Path $dir 'new folder\ClientAppSettings.json'
           $menu = ' ' | & .\publish\RoCoreTools.exe
