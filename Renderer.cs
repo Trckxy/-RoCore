@@ -66,7 +66,6 @@ internal static class Renderer
         using var file = File.Open(log.FullName, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
         using var reader = new StreamReader(file);
         string? found = null;
-        const string marker = "[FLog::Graphics]";
         int graphicsLines = 0;
         var lines = new LogLines(reader, stackalloc char[8192]);
         for (int i = 0; i < 50_000 && lines.Next(out var line); i++)
@@ -102,6 +101,8 @@ internal static class Renderer
         return 0;
     }
 
+    private const string marker = "[FLog::Graphics]";
+
     // Reuse one buffer for normal lines. Preserve the remainder across reads.
     private ref struct LogLines(StreamReader reader, Span<char> storage)
     {
@@ -130,10 +131,19 @@ internal static class Renderer
 
                 if (remaining.Length == buffer.Length)
                 {
-                    // Unusually long line. Let StreamReader consume through its delimiter.
-                    line = string.Concat(remaining, reader.ReadLine().AsSpan());
-                    start = end = 0;
-                    return true;
+                    // Keep a possible split marker, or the first marker and enough
+                    // of its message to match every renderer prefix. Stay on this line.
+                    int index = remaining.IndexOf(marker, StringComparison.OrdinalIgnoreCase);
+                    if (index < 0)
+                        remaining = remaining[^(marker.Length - 1)..];
+                    else
+                    {
+                        var message = remaining[(index + marker.Length)..].TrimStart();
+                        int keep = Math.Min(message.Length, 32);
+                        marker.AsSpan().CopyTo(buffer);
+                        message[..keep].CopyTo(buffer[marker.Length..]);
+                        remaining = buffer[..(marker.Length + keep)];
+                    }
                 }
 
                 remaining.CopyTo(buffer);

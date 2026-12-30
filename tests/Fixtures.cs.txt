@@ -51,6 +51,10 @@ try
         (new string('\n', 5100) + dx, "DirectX 11"),
         ("[FLog::Graphics]\t GL Renderer: Intel", "OpenGL"),
         (dx + new string('\n', 5200) + vk, "Unknown"),
+        (new string('x', 2_000_000) + dx, "DirectX 11"),
+        (dx + new string('x', 100_000) + vk, "DirectX 11"),
+        ("[FLog::Graphics]" + new string(' ', 90_000) + "GL Renderer: Intel", "OpenGL"),
+        (new string('x', 8172) + vk + "\r\n" + dx, "Unknown"),
         (new string('x', 8182) + dx + "\r\n", "DirectX 11"),
         (new string('x', 8191) + "\r\n" + vk, "Vulkan"),
         (new string('x', 8200) + dx + "\n" + vk, "Unknown"),
@@ -66,8 +70,11 @@ try
         using var output = new StringWriter();
         Console.SetOut(output);
         int code;
+        long before = GC.GetAllocatedBytesForCurrentThread();
         try { code = Renderer.Status(root); }
         finally { Console.SetOut(terminal); }
+        if (line.Length > 1_000_000)
+            Check(GC.GetAllocatedBytesForCurrentThread() - before < 1_000_000, "bounded allocation for long log line");
         Check(output.ToString().Contains(expected) && code == (expected == "Unknown" ? 2 : 0), expected);
     }
     string last = Path.Combine(folder, "new_Player_xyz.log");

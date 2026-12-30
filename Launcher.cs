@@ -27,8 +27,10 @@ internal static class Launcher
     [DllImport("user32.dll")]
     private static extern int SetForegroundWindow(nint window);
 
+    private enum Resume { Missing, Requested, Failed }
+
     // Avoid a process list scan on a normal cold launch. A title alone is not enough.
-    private static bool ResumePlayer()
+    private static Resume ResumePlayer()
     {
         nint window = 0;
         // A hidden or unrelated window can have the same title. Bound retries
@@ -37,33 +39,42 @@ internal static class Launcher
         {
             window = FindWindowExW(0, window, null, "Roblox");
             if (window == 0) break;
-            if (TryResume(window)) return true;
+            var result = TryResume(window);
+            if (result != Resume.Missing) return result;
         }
-        return false;
+        return Resume.Missing;
     }
 
-    private static bool TryResume(nint window)
+    private static Resume TryResume(nint window)
     {
         if (IsWindowVisible(window) == 0 ||
-            GetWindowThreadProcessId(window, out uint id) == 0) return false;
+            GetWindowThreadProcessId(window, out uint id) == 0) return Resume.Missing;
         try
         {
             using var player = Process.GetProcessById((int)id);
             if (!player.ProcessName.Equals("RobloxPlayerBeta", StringComparison.OrdinalIgnoreCase) ||
-                GetWindowThreadProcessId(window, out uint owner) == 0 || owner != id)
-                return false;
+                !StillOwned(window, id))
+                return Resume.Missing;
             const int restore = 9;
-            if (IsIconic(window) != 0) ShowWindowAsync(window, restore);
-            else if (GetForegroundWindow() == window) return true;
+            bool minimized = IsIconic(window) != 0;
+            if (!minimized && GetForegroundWindow() == window) return Resume.Requested;
+            if (minimized && ShowWindowAsync(window, restore) == 0)
+            {
+                if (!StillOwned(window, id)) return Resume.Missing;
+                if (IsIconic(window) != 0) return Resume.Failed;
+            }
             // Windows can flash the taskbar instead of transferring focus.
             SetForegroundWindow(window);
-            return GetWindowThreadProcessId(window, out uint current) != 0 && current == id;
+            return StillOwned(window, id) ? Resume.Requested : Resume.Missing;
         }
         catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception)
         {
-            return false; // The window may have closed during the lookup.
+            return Resume.Missing; // The window may have closed during the lookup.
         }
     }
+
+    private static bool StillOwned(nint window, uint id) =>
+        GetWindowThreadProcessId(window, out uint owner) != 0 && owner == id;
 
     [STAThread]
     private static int Main(string[] args)
@@ -73,7 +84,11 @@ internal static class Launcher
         if (args.Length != 0)
             return Fail("For renderer settings and benchmarks, use RoCoreTools.exe.");
 
-        if (ResumePlayer()) return 0;
+        switch (ResumePlayer())
+        {
+            case Resume.Requested: return 0;
+            case Resume.Failed: return Fail("Roblox is running, but Windows couldn't restore it. Select Roblox on the taskbar.");
+        }
 
         ReadOnlySpan<Environment.SpecialFolder> folders = [Environment.SpecialFolder.Programs, Environment.SpecialFolder.CommonPrograms];
         foreach (var folder in folders)
