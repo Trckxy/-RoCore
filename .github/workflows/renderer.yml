@@ -93,14 +93,24 @@ jobs:
           $path = Join-Path $dir 'lod\ClientAppSettings.json'
           New-Item -ItemType Directory (Split-Path $path) | Out-Null
           $key = 'DFIntCSGLevelOfDetailSwitchingDistance'
-          foreach ($preset in @{'lod' = '400'; 'lod-closer' = '300'}.GetEnumerator()) {
+          $presets = @{
+            lod = @{ $key = '200'; "${key}L12" = '400' }
+            'lod-closer' = @{ $key = '200'; "${key}L12" = '300' }
+            'msaa-2x' = @{ FIntDebugForceMSAASamples = '2' }
+          }
+          foreach ($preset in $presets.GetEnumerator()) {
             Copy-Item "presets/$($preset.Key)/ClientAppSettings.json" $path
             foreach ($mode in 'auto','d3d11','auto') {
               Apply $mode
-              $lod = Get-Content $path -Raw | ConvertFrom-Json -AsHashtable
-              $expected = if ($mode -eq 'auto') { 2 } else { 3 }
-              if ($lod.Count -ne $expected -or $lod[$key] -cne '200' -or $lod[$key + 'L12'] -cne $preset.Value) {
-                throw "Unexpected $($preset.Key) settings after $mode"
+              $settings = Get-Content $path -Raw | ConvertFrom-Json -AsHashtable
+              $expected = $preset.Value.Count + [int]($mode -ne 'auto')
+              if ($settings.Count -ne $expected) {
+                throw "Unexpected key count for $($preset.Key) after $mode"
+              }
+              foreach ($flag in $preset.Value.Keys) {
+                if ($settings[$flag] -isnot [string] -or $settings[$flag] -cne $preset.Value[$flag]) {
+                  throw "Unexpected $flag for $($preset.Key) after $mode"
+                }
               }
             }
             Write-Host "PASS $($preset.Key) preset survives renderer changes"
@@ -320,6 +330,11 @@ jobs:
           if-no-files-found: error
           path: publish/RoCoreTools.exe
 
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: RoCore-graphics-presets
+          if-no-files-found: error
+          path: presets/**/ClientAppSettings.json
 
   sign:
     if: github.event_name == 'workflow_dispatch' && inputs.sign && github.ref == 'refs/heads/main' && github.repository == 'Trckxy/-RoCore'

@@ -16,6 +16,17 @@ RoCore leaves current graphics preferences in place. If you have already tuned t
 4. If frame times are high, check GPU Busy in [Intel PresentMon](https://game.intel.com/gb/intel-presentmon/) in a separate diagnostic run. If GPU Busy drops but p99 is similar, the scene may still be limited by another part of the frame. Compare before changing a second setting.
 5. To undo, close Roblox. Remove only the file you added or restore the original two values from backup, deleting keys that were previously absent. Preserve any later unrelated edits. The renderer reset in Tools leaves LOD alone.
 
+## Optional 2× MSAA experiment
+
+[2× MSAA preset](presets/msaa-2x/ClientAppSettings.json) requests two anti-aliasing samples through Roblox's [allowlisted flag](https://devforum.roblox.com/t/allowlist-for-local-client-configuration-via-fast-flags/3966569). It changes only the MSAA request. Depending on the client and renderer, Roblox may already select two samples or fewer, or may disregard the request. Inspect edges in motion and use measurements to decide whether to keep it.
+
+The **RoCore-graphics-presets** artifact in [Windows builds](https://github.com/Trckxy/-RoCore/actions/workflows/renderer.yml) packages this file and the two LOD presets in separate folders. Use one experiment at a time. Each folder has its own ClientAppSettings.json.
+
+1. In Bakon Classic Plus, use manual graphics level 6 and hold the renderer, fullscreen mode, resolution and FPS cap fixed. Record normal FPS, the lowest recurring dip and roughly how often it happens during a 60-second route.
+2. Confirm the active install through Task Manager → RobloxPlayerBeta.exe → Open file location. Close Roblox and copy or merge only the new preset's key into the ClientSettings folder there. Back up any existing JSON first. For an MSAA-only trial, restore any LOD changes from earlier trials before starting.
+3. Restart Roblox, confirm Task Manager still opens the same version folder and inspect ClientSettings/ClientAppSettings.json there to confirm the requested value is present. A saved value shows what was requested. Look for an observable difference in edge smoothing and compare the same route twice.
+4. Restore the prior value or remove the key if it was absent originally. Repeat your stock run before choosing a preset. A dip that still reaches the same FPS at the same interval remains open even if normal FPS improves.
+
 ## Test CPU usage
 
 Open one desktop Roblox Player and wait for the scene to load. Open **RoCoreTools.exe** and choose **4**. This optional test works without renderer detection. You can also run `RoCoreTools.exe cpu`.
