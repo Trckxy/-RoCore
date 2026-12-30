@@ -9,37 +9,45 @@ try
     if (interactive)
     {
         Console.WriteLine("RoCore  |  Smart Renderer\n");
-        Console.WriteLine("1  Check last Roblox session (read only)");
-        Console.WriteLine("2  Automatic (clear renderer preferences)");
-        Console.WriteLine("3  DirectX 11\n4  Vulkan (experimental)\n5  OpenGL (experimental)\n6  Compare two PresentMon CSVs (optional)\nEnter to exit");
-        string? mode = Console.ReadLine()?.Trim() switch
+        while (true)
         {
-            "1" => "status", "2" => "auto", "3" => "d3d11", "4" => "vulkan", "5" => "opengl", "6" => "compare",
-            "" or null => null, _ => throw new ArgumentException("Choose 1 through 6.")
-        };
-        if (mode is null) return 0;
-        if (mode == "status") return Renderer.Status();
+            try { Renderer.Status(); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                Console.WriteLine("Can't read the Player log. Close Roblox and check again.");
+            }
 
-        if (mode == "compare")
-        {
-            Console.Write("Baseline CSV path: ");
-            string? first = Console.ReadLine()?.Trim().Trim('"');
-            if (string.IsNullOrEmpty(first)) return 0;
-            Console.Write("Trial CSV path: ");
-            string? second = Console.ReadLine()?.Trim().Trim('"');
-            if (string.IsNullOrEmpty(second)) return 0;
-            return Capture.Compare(first, second);
+            Console.WriteLine("\n1  Check again\n2  Change renderer\n3  Compare FPS from CSVs");
+            Console.Write("Choose a number or press Enter to exit: ");
+            string? choice = Console.ReadLine()?.Trim();
+            if (string.IsNullOrEmpty(choice)) { interactive = false; return 0; }
+            if (choice == "1") continue;
+            if (choice == "3")
+            {
+                string? first = Prompt("Baseline CSV");
+                if (string.IsNullOrEmpty(first)) continue;
+                string? second = Prompt("Trial CSV");
+                if (string.IsNullOrEmpty(second)) continue;
+                return Capture.Compare(first, second);
+            }
+            if (choice != "2") { Console.WriteLine("Choose 1, 2 or 3."); continue; }
+
+            Console.WriteLine("\n1  Automatic (remove preferences)\n2  DirectX 11\n3  Vulkan (experimental)\n4  OpenGL (experimental)");
+            Console.Write("Renderer number or Enter to go back: ");
+            string? mode = Console.ReadLine()?.Trim() switch
+            {
+                "1" => "auto", "2" => "d3d11", "3" => "vulkan", "4" => "opengl", _ => null
+            };
+            if (mode == null) continue;
+            var targets = Renderer.FindTargets();
+            if (targets.Count == 0)
+                throw new IOException("No desktop Player found. Start Roblox once or specify the settings file on the command line.");
+            for (int i = 0; i < targets.Count; i++)
+                Console.WriteLine($"{i + 1}  {targets[i]}");
+            Console.Write($"Type the installation number to apply {mode}, or Enter to cancel: ");
+            if (int.TryParse(Console.ReadLine(), out int number) && number >= 1 && number <= targets.Count)
+                return Apply(mode, targets[number - 1]);
         }
-
-        var targets = Renderer.FindTargets();
-        if (targets.Count == 0)
-            throw new IOException("No desktop Player found. Start Roblox once and close it, or use an explicit settings path.");
-        for (int i = 0; i < targets.Count; i++)
-            Console.WriteLine($"{i + 1}  {targets[i]}");
-        Console.Write($"Choose the installation for {mode} (Enter cancels): ");
-        if (!int.TryParse(Console.ReadLine(), out int choice) || choice < 1 || choice > targets.Count)
-            return 0;
-        args = [mode, targets[choice - 1]];
     }
     if (args.Length == 1 && args[0] == "status") return Renderer.Status();
     if (args.Length == 3 && args[0] == "compare") return Capture.Compare(args[1], args[2]);
@@ -59,6 +67,12 @@ finally
         Console.Write("Press Enter to close.");
         Console.ReadLine();
     }
+}
+
+static string? Prompt(string label)
+{
+    Console.Write($"{label} path or Enter to go back: ");
+    return Console.ReadLine()?.Trim().Trim('"');
 }
 
 static int Apply(string mode, string path)
@@ -142,7 +156,7 @@ static int Apply(string mode, string path)
         File.Delete(temp);
         throw;
     }
-    Console.WriteLine($"Preference saved: {mode}. Restart Roblox and check the new session with option 1.");
+    Console.WriteLine($"Preference saved: {mode}. Restart Roblox, then reopen RoCore.");
     return 0;
 }
 

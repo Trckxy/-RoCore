@@ -52,7 +52,7 @@ internal static class Renderer
             Console.WriteLine("Unknown renderer. Multiple Player logs have the same latest timestamp.");
             return 2;
         }
-        Console.WriteLine($"Player log created {log.CreationTime:G}, updated {log.LastWriteTime:G} (local time)");
+        Console.WriteLine($"Last Roblox log: {log.LastWriteTime:g}");
         // An older session may still be appending after a settings change.
         foreach (var target in FindTargets(root))
         {
@@ -60,18 +60,20 @@ internal static class Renderer
             var changed = File.GetLastWriteTimeUtc(target);
             if (changed < log.CreationTimeUtc && changed < log.LastWriteTimeUtc) continue;
             Console.WriteLine("Unknown renderer. A detected settings file may have changed since this session started.");
-            Console.WriteLine("Restart Roblox, join a game and check option 1 again.");
+            Console.WriteLine("Restart Roblox, join a game and check again.");
             return 2;
         }
         using var file = File.Open(log.FullName, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
         using var reader = new StreamReader(file);
         string? found = null;
-        const string marker = "[FLog::Graphics] ";
-        for (int i = 0; i < 5000 && reader.ReadLine() is string line; i++)
+        const string marker = "[FLog::Graphics]";
+        int graphicsLines = 0;
+        for (int i = 0; i < 50_000 && reader.ReadLine() is string line; i++)
         {
-            int index = line.IndexOf(marker, StringComparison.Ordinal);
+            int index = line.IndexOf(marker, StringComparison.OrdinalIgnoreCase);
             if (index < 0) continue;
-            var message = line.AsSpan(index + marker.Length);
+            graphicsLines++;
+            var message = line.AsSpan(index + marker.Length).TrimStart();
             string current;
             if (message.StartsWith("D3D11 Adapter:", StringComparison.OrdinalIgnoreCase))
                 current = "DirectX 11";
@@ -90,10 +92,12 @@ internal static class Renderer
         }
         if (found == null)
         {
-            Console.WriteLine("Unknown renderer. Missing graphics markers.");
+            Console.WriteLine(graphicsLines == 0
+                ? "Unknown renderer. No graphics entries found. Join a game and check again."
+                : "Unknown renderer. Graphics entries found, but no clear renderer name.");
             return 2;
         }
-        Console.WriteLine($"Log suggests {found}. Check the timestamp before comparing FPS.");
+        Console.WriteLine($"Likely renderer: {found}");
         return 0;
     }
 }

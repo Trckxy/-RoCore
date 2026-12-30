@@ -1,19 +1,19 @@
-# RoCore 0.2.1 | Smart Renderer
+# RoCore 0.2.2 | Smart Renderer
 
 A small Windows x64 experiment for Roblox desktop Player. RoCore requests a renderer, checks for hints in the latest Player log and exits. It does not measure live FPS, run a service or change graphics quality. A preference can be ignored. No FPS gain has been established.
 
 ## First run
 
 1. In [Renderer tests](https://github.com/Trckxy/-RoCore/actions/workflows/renderer.yml), open a successful main build and extract `RoCore-win-x64`. The build is self-contained and unsigned. Check its ZIP digest against the artifact details. Keep Windows protections on.
-2. After playing Roblox, open RoCore.exe and choose **1**. Check the timestamp. This reads the newest desktop Player log locally, even if the game is closed. If it suggests DirectX 11, skip a redundant DirectX 11 trial.
-3. Close Roblox and Bloxstrap before switching. Open RoCore again. Choose **2** for Automatic, **3** for DirectX 11, **4** for Vulkan or **5** for OpenGL. Alternative backends are experimental. Pick the correct numbered path to apply, or press Enter to cancel. For multiple versions, check the running Player's file location in Task Manager before closing it. Use the folder containing that exact RobloxPlayerBeta.exe. Only select Bloxstrap if you launch through it.
-4. Restart Roblox. Play the same scene, then use **1** again. Check that the log is from this run. If the hint hasn't changed or is unknown, leave the comparison unconfirmed. New client versions may change the folder or log format.
+2. After playing Roblox, open RoCore.exe for an automatic read-only check. Press **1** to refresh or Enter to exit. Check the timestamp. This reads the newest desktop Player log locally, even if the game is closed. If it suggests DirectX 11, skip a redundant DirectX 11 trial.
+3. Close Roblox and Bloxstrap before switching. Open RoCore again. Choose **2** to change renderer, then **1** for Automatic, **2** for DirectX 11, **3** for Vulkan or **4** for OpenGL. Alternative backends are experimental. Pick the correct numbered path to apply, or press Enter to cancel. For multiple versions, check the running Player's file location in Task Manager before closing it. Use the folder containing that exact RobloxPlayerBeta.exe. Only select Bloxstrap if you launch through it.
+4. Restart Roblox. Play the same scene, then reopen RoCore. Check that the log is from this run. If the hint hasn't changed or is unknown, leave the comparison unconfirmed. New client versions may change the folder or log format.
 
 Discovery checks version folders under the current user's local Roblox installation and the default Bloxstrap install with Bloxstrap.exe present. No Studio or Store app support. For custom installations supply a full settings path.
 
 ## Undo
 
-Option **2** removes only RoCore's three renderer keys. It preserves other settings. Existing files get a uniquely named .bak beside the original on changes. To restore the exact previous file, close the game and launcher, save a copy of any newer edits and copy the relevant backup over ClientAppSettings.json. A first-time file has no backup. Automatic leaves other flags alone even if they affect rendering.
+Choosing **2**, then **1** and confirming the installation removes only RoCore's three renderer keys. It preserves other settings. Existing files get a uniquely named .bak beside the original on changes. To restore the exact previous file, close the game and launcher, save a copy of any newer edits and copy the relevant backup over ClientAppSettings.json. A first-time file has no backup. Automatic leaves other flags alone even if they affect rendering.
 
 RoCore checks running processes before writing and rechecks the original bytes before replacement. Avoid editing the file concurrently. Another writer could still replace it during the final step.
 
@@ -21,7 +21,7 @@ RoCore checks running processes before writing and rechecks the original bytes b
 
 Use the Bakon Play menu or another repeatable scene. Keep the camera, quality, resolution, FPS cap and recording settings fixed. Warm up for 60 seconds and observe for 60 seconds. Compare a baseline, a different renderer and a repeat baseline. Treat the typical FPS you see as an estimate. Repeat small differences. Discard crashes, visual glitches and unclear switches. Confirm any consistent gain in actual gameplay before keeping the setting.
 
-Option **6** compares two optional [Intel PresentMon](https://github.com/GameTechDev/PresentMon/blob/main/README-ConsoleApplication.md) per-frame exports offline. Paste the baseline path first, then the trial. Use comma-delimited files with Application, ProcessID, SwapChainAddress and MsBetweenPresents (preferred) or FrameTime in milliseconds. Use the same metric for each file. Capture one RobloxPlayerBeta.exe process and swap chain, at least 100 samples and 10 seconds. Summary files are unsupported.
+Option **3** compares two optional [Intel PresentMon](https://github.com/GameTechDev/PresentMon/blob/main/README-ConsoleApplication.md) per-frame exports offline. Paste the baseline path first, then the trial. Use comma-delimited files with Application, ProcessID, SwapChainAddress and MsBetweenPresents (preferred) or FrameTime in milliseconds. Use the same metric for each file. Capture one RobloxPlayerBeta.exe process and swap chain, at least 100 samples and 10 seconds. Summary files are unsupported.
 
 FPS equals the count of measured intervals divided by total seconds. The 99th percentile (p99) is the nearest-rank frame time. Lower p99 means shorter slow frames. Compare both readings and repeat runs. CSV data alone cannot identify the renderer or prove stability.
 
@@ -34,7 +34,7 @@ FPS equals the count of measured intervals divided by total seconds. The 99th pe
 .\RoCore.exe compare "baseline.csv" "trial.csv"
 ```
 
-Use the actual settings path. A missing file is created when applying a specific preference. Exit codes are 0 for success, 1 for errors and 2 for unknown log evidence. Status checks up to 5,000 lines for graphics markers and never prints raw logs. Status reports unknown if the latest logs tie or if any discovered settings file is as new as or newer than the log's creation or last update. This conservative check can include another installed version. Restart the Player and check again. Custom paths outside discovery are not checked for freshness. A marker can reflect initialization before a fallback.
+Use the actual settings path. A missing file is created when applying a specific preference. Exit codes are 0 for success, 1 for errors and 2 for unknown log evidence. Status checks up to 50,000 lines for graphics markers and never prints raw logs. Status reports unknown if the latest logs tie or if any discovered settings file is as new as or newer than the log's creation or last update. This conservative check can include another installed version. Restart the Player and check again. Custom paths outside discovery are not checked for freshness. A marker can reflect initialization before a fallback.
 
 Build with the .NET 10 SDK using `dotnet build -c Release`. For the native Windows executable, install the Visual Studio C++ desktop build tools and run `dotnet publish -c Release -r win-x64 -p:PublishAot=true`. CI tests discovery and logs with synthetic fixtures and exercises the published executable against temporary files. Manual workflow runs also compare 20 warm launches each of the native and trimmed builds, alternating the order on one Windows runner. This measures RoCore checking an unchanged file and exiting, independent of Roblox load times.
 
