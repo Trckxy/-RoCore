@@ -13,7 +13,8 @@ RoCore leaves current graphics preferences in place. If you have already tuned t
 1. For the desktop Player, locate RobloxPlayerBeta.exe through Task Manager → Open file location. Close Roblox before editing. Use the ClientSettings folder beside that executable, creating the folder if needed.
 2. If ClientAppSettings.json is absent, copy the preset there. If it exists, back it up outside ClientSettings and merge only the two keys into its JSON object, replacing existing values without duplicating keys. Skip the edit if unsure. The settings apply across experiences in this Player version. Updates can change the folder.
 3. On Intel N97, compare your original settings, 200/400, and 200/300 at the same manual graphics level in the 4–7 range. Restart Roblox after each change. Use the same view and movement route on a Bakon Classic Plus map with distant geometry. Keep the renderer, resolution, and FPS cap fixed. Compare FPS and p99 frame time, then repeat the original settings to check for drift. Check silhouettes and detail jumps on the route. The menu may show little difference. Keep the trial only if the improvement repeats and distant detail still looks acceptable.
-4. To undo, close Roblox. Remove only the file you added or restore the original two values from backup, deleting keys that were previously absent. Preserve any later unrelated edits. The renderer reset in Tools leaves LOD alone.
+4. If frame times are high, check GPU Busy in [Intel PresentMon](https://game.intel.com/gb/intel-presentmon/) in a separate diagnostic run. If GPU Busy drops but p99 is similar, the scene may still be limited by another part of the frame. Compare before changing a second setting.
+5. To undo, close Roblox. Remove only the file you added or restore the original two values from backup, deleting keys that were previously absent. Preserve any later unrelated edits. The renderer reset in Tools leaves LOD alone.
 
 ## Test CPU usage
 

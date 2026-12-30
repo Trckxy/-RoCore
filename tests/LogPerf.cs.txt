@@ -6,32 +6,46 @@ try
 {
     var folder = Directory.CreateDirectory(Path.Combine(root, "Roblox", "logs"));
     var path = Path.Combine(folder.FullName, "bench_Player_example.log");
+    const string graphics = "[FLog::Graphics] D3D11 Adapter: Example";
     using (var writer = new StreamWriter(path))
     {
-        for (int i = 0; i < 50000; i++)
-            writer.WriteLine(i == 8000 ? "[FLog::Graphics] D3D11 Adapter: Example" :
+        for (int i = 0; i < 30000; i++)
+            writer.WriteLine(i == 8000 ? graphics :
                 $"{i},1.234567,abcd,6 [FLog::Output] Synthetic non-graphics entry for the log reader comparison.");
     }
     Console.SetOut(TextWriter.Null);
-    (double time, long bytes) Run(Func<string, int> scan)
+    Compare("30,000 normal lines", 0);
+    using (var writer = new StreamWriter(path))
+    {
+        writer.WriteLine(graphics);
+        string block = new('x', 1024 * 1024);
+        for (int i = 0; i < 64; i++) writer.Write(block);
+    }
+    Compare("64 MiB oversized line", 2);
+
+    (double Time, long Bytes) Run(Func<string, int> scan, int expected)
     {
         var start = Stopwatch.GetTimestamp();
         long allocated = GC.GetAllocatedBytesForCurrentThread();
-        if (scan(root) != 0) throw new Exception("Missing result");
+        if (scan(root) != expected) throw new InvalidOperationException($"Expected status {expected}.");
         return (Stopwatch.GetElapsedTime(start).TotalMilliseconds,
                 GC.GetAllocatedBytesForCurrentThread() - allocated);
     }
-    for (int i = 0; i < 5; i++) { Run(PreviousRenderer.Status); Run(Renderer.Status); }
-    var old = new List<(double time, long bytes)>();
-    var current = new List<(double time, long bytes)>();
-    for (int i = 0; i < 21; i++)
+
+    void Compare(string workload, int expected)
     {
-        if (i % 2 == 0) old.Add(Run(PreviousRenderer.Status));
-        current.Add(Run(Renderer.Status));
-        if (i % 2 != 0) old.Add(Run(PreviousRenderer.Status));
+        var before = new List<(double Time, long Bytes)>();
+        var after = new List<(double Time, long Bytes)>();
+        for (int i = 0; i < 5; i++) { Run(PreviousRenderer.Status, 0); Run(Renderer.Status, expected); }
+        for (int i = 0; i < 21; i++)
+        {
+            if (i % 2 == 0) before.Add(Run(PreviousRenderer.Status, 0));
+            after.Add(Run(Renderer.Status, expected));
+            if (i % 2 != 0) before.Add(Run(PreviousRenderer.Status, 0));
+        }
+        foreach (var (label, samples) in new[] { ("before", before), ("after", after) })
+            terminal.WriteLine($"Log scan {workload} {label}: median {samples.Select(x => x.Time).Order().ElementAt(10):F3} ms, allocated {samples.Select(x => x.Bytes).Order().ElementAt(10)} bytes");
     }
-    foreach (var samples in new[] {old, current})
-        terminal.WriteLine($"Log scan {(samples == old ? "before" : "after")} median wall time {samples.Select(x => x.time).Order().ElementAt(10):F3} ms, median allocated {samples.Select(x => x.bytes).Order().ElementAt(10)} bytes");
 }
 finally
 {

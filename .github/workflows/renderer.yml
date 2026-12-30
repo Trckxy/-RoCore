@@ -28,14 +28,14 @@ jobs:
           Copy-Item Renderer.cs,CpuTest.cs $test
           Copy-Item tests/Fixtures.cs.txt (Join-Path $test 'Program.cs')
           dotnet run --project $test -c Release
-      - name: Compare log scanning against previous commit
+      - name: Compare log scanning against uncapped baseline
         if: github.event_name == 'push' && contains(github.event.head_commit.message, '[log-perf]')
         shell: pwsh
         run: |
           $test = Join-Path $env:RUNNER_TEMP 'RendererTests'
-          $baseline = 'f31e02f904299bd77393c9a423b9768327691593'
+          $baseline = 'fb57f65dc0168930087534d5f3786da50d2770f9'
           git fetch --no-tags --depth=1 origin $baseline
-          if ($LASTEXITCODE) { throw 'Could not load 0.4.2 baseline' }
+          if ($LASTEXITCODE) { throw 'Could not load uncapped log baseline' }
           git show "${baseline}:Renderer.cs" | ForEach-Object { $_ -replace 'static class Renderer\b','static class PreviousRenderer' } | Set-Content (Join-Path $test 'Previous.cs')
           Copy-Item tests/LogPerf.cs.txt (Join-Path $test 'Program.cs')
           dotnet run --project $test -c Release
