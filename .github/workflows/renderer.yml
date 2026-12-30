@@ -167,6 +167,16 @@ jobs:
           Add-Content $second 'RobloxPlayerBeta.exe,3,4,8'
           & .\publish\RoCoreTools.exe compare $first $second
           if ($LASTEXITCODE -ne 1) { throw 'Mixed swap chains accepted' }
+          # Ten seconds per cycle: nine seconds at 100 FPS, one second at 50 FPS.
+          $steady = @('RobloxPlayerBeta.exe,2,2,10') * 1000
+          $cycle = (@('RobloxPlayerBeta.exe,2,2,10') * 900) + (@('RobloxPlayerBeta.exe,2,2,20') * 50)
+          (@($header) + $steady) | Set-Content $first
+          (@($header) + ($cycle * 3)) | Set-Content $second
+          $result = & .\publish\RoCoreTools.exe compare $first $second
+          if ($LASTEXITCODE -ne 0 -or !($result -match '95.0 FPS') -or !($result -match 'Worst one-second FPS  \|  Baseline 100.0  \|  Trial 50.0')) {
+            throw 'Incorrect worst second FPS for repeated dips'
+          }
+          Write-Host 'PASS worst second distinguishes recurring dips from average FPS'
           $locked = [IO.File]::Open($path, 'Open', 'Read', 'None')
           try {
             & .\publish\RoCoreTools.exe auto $path

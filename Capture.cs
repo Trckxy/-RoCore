@@ -2,7 +2,7 @@ using System.Globalization;
 using Microsoft.VisualBasic.FileIO;
 
 // Offline only. No polling, overlay, or data collection during play.
-internal readonly record struct Capture(string Metric, int Count, double Seconds, double P99)
+internal readonly record struct Capture(string Metric, int Count, double Seconds, double P99, double WorstSecondFps)
 {
     public double Fps => Count / Seconds;
 
@@ -41,8 +41,30 @@ internal readonly record struct Capture(string Metric, int Count, double Seconds
         }
         if (frames.Count < 100 || total < 10000)
             throw new InvalidDataException("Need 10+ seconds and 100+ Roblox frames. Aim for 60 seconds.");
+        double worstSecond = WorstSecond(frames);
         frames.Sort();
-        return new(headers[time], frames.Count, total / 1000, frames[(int)Math.Ceiling(frames.Count * .99) - 1]);
+        return new(headers[time], frames.Count, total / 1000, frames[(int)Math.Ceiling(frames.Count * .99) - 1], worstSecond);
+    }
+
+    private static double WorstSecond(List<double> frames)
+    {
+        const double secondMs = 1000;
+        double duration = 0;
+        double worstFps = double.PositiveInfinity;
+        int start = 0;
+        for (int end = 0; end < frames.Count; end++)
+        {
+            duration += frames[end];
+            if (duration < secondMs) continue;
+
+            // Keep the shortest whole-frame window that spans at least one second.
+            while (start < end && duration - frames[start] >= secondMs)
+                duration -= frames[start++];
+
+            double fps = (end - start + 1) * secondMs / duration;
+            worstFps = Math.Min(worstFps, fps);
+        }
+        return worstFps;
     }
 
     internal static int Compare(string baseline, string trial)
@@ -53,6 +75,7 @@ internal readonly record struct Capture(string Metric, int Count, double Seconds
             throw new InvalidDataException("Use the same frame-time metric in both exports.");
         Console.WriteLine($"Baseline  {a.Fps:F1} FPS  |  p99 {a.P99:F2} ms  |  {a.Seconds:F1} s");
         Console.WriteLine($"Trial     {b.Fps:F1} FPS  |  p99 {b.P99:F2} ms  |  {b.Seconds:F1} s");
+        Console.WriteLine($"Worst one-second FPS  |  Baseline {a.WorstSecondFps:F1}  |  Trial {b.WorstSecondFps:F1}");
         Console.WriteLine($"Average FPS change: {(b.Fps / a.Fps - 1) * 100:+0.0;-0.0;0.0}%");
         Console.WriteLine("Lower p99 frame time is better. Repeat with the same scene and verify the renderer separately.");
         return 0;

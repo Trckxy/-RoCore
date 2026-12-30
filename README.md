@@ -60,7 +60,7 @@ Use the Bakon Play menu or another repeatable scene. Keep the camera, quality, r
 
 Option **3** compares two optional [Intel PresentMon](https://github.com/GameTechDev/PresentMon/blob/main/README-ConsoleApplication.md) per-frame exports offline. Paste the baseline path first, then the trial. Use comma-delimited files with Application, ProcessID, SwapChainAddress and MsBetweenPresents (preferred) or FrameTime in milliseconds. Use the same metric for each file. Capture one RobloxPlayerBeta.exe process and swap chain, at least 100 samples and 10 seconds. Summary files are unsupported.
 
-FPS equals the count of measured intervals divided by total seconds. The 99th percentile (p99) is the nearest-rank frame time. Lower p99 means shorter slow frames. Compare both readings and repeat runs. CSV data alone cannot identify the renderer or prove stability.
+FPS equals the count of measured intervals divided by total seconds. The 99th percentile (p99) is the nearest-rank frame time. Lower p99 means shorter slow frames. Worst one-second FPS is the lowest rate over a rolling window of whole frame intervals spanning at least one second. A single long freeze can also lower that number. Compare the averages and slow periods across repeat runs. CSV data alone cannot identify the renderer or prove stability.
 
 ## Command line
 
