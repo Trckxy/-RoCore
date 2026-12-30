@@ -1,13 +1,18 @@
-# RoCore 0.2.2 | Smart Renderer
+# RoCore 0.3.0 | Windows x64
 
-A small Windows x64 experiment for Roblox desktop Player. RoCore requests a renderer, checks for hints in the latest Player log and exits. It does not measure live FPS, run a service or change graphics quality. A preference can be ignored. No FPS gain has been established.
+## Play
 
-## First run
+Download **RoCore-win-x64** from a successful [Windows build](https://github.com/Trckxy/-RoCore/actions/workflows/renderer.yml), extract it and double-click **RoCore.exe**. It opens the registered Start menu shortcut under Programs → Roblox → Roblox Player and exits. Only errors show a dialog. The desktop Player is required. Custom shortcuts, Store installs and third-party launchers are outside this launch path.
 
-1. In [Renderer tests](https://github.com/Trckxy/-RoCore/actions/workflows/renderer.yml), open a successful main build and extract `RoCore-win-x64`. The build is self-contained and unsigned. Check its ZIP digest against the artifact details. Keep Windows protections on.
-2. After playing Roblox, open RoCore.exe for an automatic read-only check. Press **1** to refresh or Enter to exit. Check the timestamp. This reads the newest desktop Player log locally, even if the game is closed. If it suggests DirectX 11, skip a redundant DirectX 11 trial.
-3. Close Roblox and Bloxstrap before switching. Open RoCore again. Choose **2** to change renderer, then **1** for Automatic, **2** for DirectX 11, **3** for Vulkan or **4** for OpenGL. Alternative backends are experimental. Pick the correct numbered path to apply, or press Enter to cancel. For multiple versions, check the running Player's file location in Task Manager before closing it. Use the folder containing that exact RobloxPlayerBeta.exe. Only select Bloxstrap if you launch through it.
-4. Restart Roblox. Play the same scene, then reopen RoCore. Check that the log is from this run. If the hint hasn't changed or is unknown, leave the comparison unconfirmed. New client versions may change the folder or log format.
+RoCore leaves current graphics preferences in place. If you have already tuned the active client, Roblox can use those preferences as usual. An update may reset version-specific settings. Launching alone has no proven FPS benefit. RoCore does not change Windows priorities, install services, lower quality or force a renderer. The builds are unsigned. Keep Windows protections enabled.
+
+## Optional performance testing
+
+Download **RoCoreTools-win-x64** separately only if you want to compare renderers or manage preferences. The launcher runs independently. The tools can request a renderer and compare captures, but cannot guarantee Roblox uses a preference or determine which renderer is best without measurements.
+
+1. After playing Roblox, open RoCoreTools.exe for an automatic read-only check. Press **1** to refresh or Enter to exit. Check the timestamp. This reads the newest desktop Player log locally, even if the game is closed. If it suggests DirectX 11, skip a redundant DirectX 11 trial.
+2. Close Roblox and Bloxstrap before switching. Open RoCoreTools again. Choose **2** to change renderer, then **1** for Automatic, **2** for DirectX 11, **3** for Vulkan or **4** for OpenGL. Alternative backends are experimental. Pick the correct numbered path to apply, or press Enter to cancel. For multiple versions, check the running Player's file location in Task Manager before closing it. Use the folder containing that exact RobloxPlayerBeta.exe. Only select Bloxstrap if you launch through it.
+3. Restart Roblox. Play the same scene, then reopen RoCoreTools. Check that the log is from this run. If the hint hasn't changed or is unknown, leave the comparison unconfirmed. New client versions may change the folder or log format.
 
 Discovery checks version folders under the current user's local Roblox installation and the default Bloxstrap install with Bloxstrap.exe present. No Studio or Store app support. For custom installations supply a full settings path.
 
@@ -28,14 +33,14 @@ FPS equals the count of measured intervals divided by total seconds. The 99th pe
 ## Command line
 
 ```powershell
-.\RoCore.exe status
-.\RoCore.exe vulkan "C:\path\to\ClientSettings\ClientAppSettings.json"
-.\RoCore.exe auto "C:\path\to\ClientSettings\ClientAppSettings.json"
-.\RoCore.exe compare "baseline.csv" "trial.csv"
+.\RoCoreTools.exe status
+.\RoCoreTools.exe vulkan "C:\path\to\ClientSettings\ClientAppSettings.json"
+.\RoCoreTools.exe auto "C:\path\to\ClientSettings\ClientAppSettings.json"
+.\RoCoreTools.exe compare "baseline.csv" "trial.csv"
 ```
 
 Use the actual settings path. A missing file is created when applying a specific preference. Exit codes are 0 for success, 1 for errors and 2 for unknown log evidence. Status checks up to 50,000 lines for graphics markers and never prints raw logs. Status reports unknown if the latest logs tie or if any discovered settings file is as new as or newer than the log's creation or last update. This conservative check can include another installed version. Restart the Player and check again. Custom paths outside discovery are not checked for freshness. A marker can reflect initialization before a fallback.
 
-Build with the .NET 10 SDK using `dotnet build -c Release`. For the native Windows executable, install the Visual Studio C++ desktop build tools and run `dotnet publish -c Release -r win-x64 -p:PublishAot=true`. CI tests discovery and logs with synthetic fixtures and exercises the published executable against temporary files. Manual workflow runs also compare 20 warm launches each of the native and trimmed builds, alternating the order on one Windows runner. This measures RoCore checking an unchanged file and exiting, independent of Roblox load times.
+Build with the .NET 10 SDK using `dotnet build -c Release`. For the native Windows executable, install the Visual Studio C++ desktop build tools and run `dotnet publish -c Release -r win-x64 -p:PublishAot=true`. Add `-p:ToolsBuild=true` to build the optional tools. CI uses a stand-in shortcut for launch tests. CI tests discovery and logs with synthetic fixtures and exercises the published executable against temporary files. Manual workflow runs also compare 20 warm launches each of the native and trimmed builds, alternating the order on one Windows runner. This measures RoCore checking an unchanged file and exiting, independent of Roblox load times.
 
 [Roblox FastFlag allowlist](https://devforum.roblox.com/t/allowlist-for-local-client-configuration-via-fast-flags/3966569) · [Player log locations](https://en.help.roblox.com/hc/en-us/articles/360016022492-How-to-Retrieve-Roblox-Studio-Logs)

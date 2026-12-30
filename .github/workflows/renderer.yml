@@ -22,9 +22,11 @@ jobs:
           dotnet run --project $test -c Release
       - name: Build trimmed reference for startup comparison
         if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[startup]')
-        run: dotnet publish -c Release -r win-x64 --self-contained true -p:PublishAot=false -p:PublishSingleFile=true -o reference
-      - name: Publish Windows x64 native executable
-        run: dotnet publish -c Release -r win-x64 --self-contained true -p:PublishAot=true -o publish -warnaserror
+        run: dotnet publish -c Release -p:ToolsBuild=true -r win-x64 --self-contained true -p:PublishAot=false -p:PublishSingleFile=true -o reference
+      - name: Publish no-menu launcher
+        run: dotnet publish -c Release -r win-x64 --self-contained true -p:PublishAot=true -o launcher -warnaserror
+      - name: Publish optional tools
+        run: dotnet publish -c Release -p:ToolsBuild=true -r win-x64 --self-contained true -p:PublishAot=true -o publish -warnaserror
       - name: Test renderer preferences
         shell: pwsh
         run: |
@@ -33,7 +35,7 @@ jobs:
           $path = Join-Path $dir 'ClientAppSettings.json'
           '{"OtherFlag":"keep","FFlagDebugGraphicsPreferOpenGL":"True"}' | Set-Content $path
           function Apply($mode) {
-            & .\publish\RoCore.exe $mode $path
+            & .\publish\RoCoreTools.exe $mode $path
             if ($LASTEXITCODE -ne 0) { throw "Apply failed: $mode" }
           }
           Apply vulkan
@@ -54,7 +56,7 @@ jobs:
           if ($s.OtherFlag -ne 'keep' -or @($s.PSObject.Properties.Name | Where-Object { $_ -like 'FFlagDebugGraphicsPrefer*' }).Count -ne 0) { throw 'Reset failed' }
           'invalid json' | Set-Content $path
           $hash = (Get-FileHash $path).Hash
-          & .\publish\RoCore.exe vulkan $path
+          & .\publish\RoCoreTools.exe vulkan $path
           if ($LASTEXITCODE -eq 0 -or (Get-FileHash $path).Hash -ne $hash) { throw 'Malformed configuration not protected' }
           if ($count -ne 1) { throw "Missing original backup" }
           $string = '{"FFlagDebugGraphicsPreferVulkan":"True","keep":123}'
@@ -69,13 +71,13 @@ jobs:
           if (Test-Path $path) { throw "Unnecessary file" }
           Apply vulkan
           if (!(Test-Path $path)) { throw "Missing new file" }
-          $menu = ' ' | & .\publish\RoCore.exe
+          $menu = ' ' | & .\publish\RoCoreTools.exe
           if ($LASTEXITCODE -ne 0 -or !($menu -match 'Smart Renderer')) { throw 'Menu failure' }
           $invalid = @('[]', 'null', '{"a":1,"a":2}', '{"nested":{"a":1,"a":2}}', '{"a":')
           foreach ($bad in $invalid) {
             Set-Content $path $bad
             $before = (Get-FileHash $path).Hash
-            & .\publish\RoCore.exe d3d11 $path
+            & .\publish\RoCoreTools.exe d3d11 $path
             if ($LASTEXITCODE -ne 1 -or (Get-FileHash $path).Hash -ne $before) { throw "Invalid file changed" }
           }
           Set-Content $path '{"FFlagDebugGraphicsPreferVulkan":"False","nested":{"key":[1,true,null]}}'
@@ -83,9 +85,9 @@ jobs:
           $fixed = Get-Content $path -Raw | ConvertFrom-Json
           if ($fixed.FFlagDebugGraphicsPreferVulkan -isnot [string] -or $fixed.FFlagDebugGraphicsPreferVulkan -cne 'True' -or $fixed.nested.key.Count -ne 3) { throw 'Type preservation failed' }
           $before = (Get-FileHash $path).Hash
-          & .\publish\RoCore.exe unknown $path
+          & .\publish\RoCoreTools.exe unknown $path
           if ($LASTEXITCODE -ne 1 -or (Get-FileHash $path).Hash -ne $before) { throw 'Invalid choice accepted' }
-          & .\publish\RoCore.exe auto (Join-Path $dir 'other.json')
+          & .\publish\RoCoreTools.exe auto (Join-Path $dir 'other.json')
           if ($LASTEXITCODE -ne 1) { throw 'Unexpected filename accepted' }
           $first = Join-Path $dir 'baseline.csv'
           $second = Join-Path $dir 'trial.csv'
@@ -94,27 +96,27 @@ jobs:
           $b = @($header) + (@('RobloxPlayerBeta.exe,3,3,8') * 1250)
           $a | Set-Content $first
           $b | Set-Content $second
-          $result = & .\publish\RoCore.exe compare $first $second
+          $result = & .\publish\RoCoreTools.exe compare $first $second
           $result | Write-Host
           if ($LASTEXITCODE -ne 0 -or !($result -match '100.0 FPS  \|  p99 15.00') -or !($result -match '125.0 FPS') -or !($result -match '\+25.0%')) { throw 'Incorrect FPS or percentile' }
           Add-Content $second 'RobloxPlayerBeta.exe,3,4,8'
-          & .\publish\RoCore.exe compare $first $second
+          & .\publish\RoCoreTools.exe compare $first $second
           if ($LASTEXITCODE -ne 1) { throw 'Mixed swap chains accepted' }
           $locked = [IO.File]::Open($path, 'Open', 'Read', 'None')
           try {
-            & .\publish\RoCore.exe auto $path
+            & .\publish\RoCoreTools.exe auto $path
             if ($LASTEXITCODE -ne 1) { throw 'Locked file accepted' }
           } finally { $locked.Dispose() }
           if ((Get-FileHash $path).Hash -ne $before) { throw 'File changed during failed edit' }
-          $status = @('1','') | & .\publish\RoCore.exe
+          $status = @('1','') | & .\publish\RoCoreTools.exe
           if ($LASTEXITCODE -ne 0 -or @($status -match 'Unknown renderer').Count -ne 2) { throw 'Missing-log status failed' }
           if (!($menu -match 'Unknown renderer') -or ($menu -match 'OpenGL')) { throw 'Automatic check or menu failed' }
-          $back = @('2','','') | & .\publish\RoCore.exe
+          $back = @('2','','') | & .\publish\RoCoreTools.exe
           if ($LASTEXITCODE -ne 0 -or !($back -match 'OpenGL')) { throw 'Back failed' }
-          $cancel = @('2','3') | & .\publish\RoCore.exe 2>&1
+          $cancel = @('2','3') | & .\publish\RoCoreTools.exe 2>&1
           if ($LASTEXITCODE -ne 1 -or !($cancel -match 'No desktop Player found')) { throw 'Unexpected installation detection' }
-          $native = '.\publish\RoCore.exe'
-          $reference = '.\reference\RoCore.exe'
+          $native = '.\publish\RoCoreTools.exe'
+          $reference = '.\reference\RoCoreTools.exe'
           function Measure-Launch($exe) {
             $watch = [Diagnostics.Stopwatch]::StartNew()
             $message = & $exe vulkan $path
@@ -139,11 +141,43 @@ jobs:
             }
           }
           if ((Get-FileHash $path).Hash -ne $before) { throw 'Timing test changed settings' }
-          Get-FileHash .\publish\RoCore.exe -Algorithm SHA256 | Format-List
+          Get-FileHash .\publish\RoCoreTools.exe -Algorithm SHA256 | Format-List
           exit 0
+      - name: Test double-click launch with an isolated stand-in shortcut
+        shell: pwsh
+        timeout-minutes: 2
+        run: |
+          $exe = (Resolve-Path .\launcher\RoCore.exe).Path
+          $image = [IO.File]::ReadAllBytes($exe)
+          $pe = [BitConverter]::ToInt32($image, 0x3c)
+          if ([BitConverter]::ToUInt16($image, $pe + 92) -ne 2) { throw 'Expected Windows GUI subsystem' }
+          $folder = Join-Path ([Environment]::GetFolderPath('Programs')) 'Roblox'
+          $link = Join-Path $folder 'Roblox Player.lnk'
+          if (Test-Path $link) { throw 'Refusing to replace an existing shortcut' }
+          New-Item -Force -ItemType Directory $folder | Out-Null
+          $target = Join-Path $env:RUNNER_TEMP 'launch check\ClientAppSettings.json'
+          try {
+            $shortcut = (New-Object -ComObject WScript.Shell).CreateShortcut($link)
+            $shortcut.TargetPath = (Resolve-Path .\publish\RoCoreTools.exe).Path
+            $shortcut.Arguments = 'd3d11 "' + $target + '"'
+            $shortcut.Save()
+            $p = Start-Process -FilePath $exe -PassThru
+            if (!$p.WaitForExit(15000) -or $p.ExitCode -ne 0) { throw 'Launcher failed to exit' }
+            for ($i = 0; $i -lt 100 -and !(Test-Path $target); $i++) { Start-Sleep -Milliseconds 100 }
+            if (!(Test-Path $target)) { throw 'Stand-in did not run' }
+            if ((Get-Content $target -Raw | ConvertFrom-Json).FFlagDebugGraphicsPreferD3D11 -ne $true) { throw 'Shortcut arguments lost' }
+            Get-FileHash $exe -Algorithm SHA256 | Format-List
+          } finally {
+            Remove-Item -LiteralPath $link -ErrorAction SilentlyContinue
+          }
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         with:
           name: RoCore-win-x64
           if-no-files-found: error
-          path: publish/RoCore.exe
+          path: launcher/RoCore.exe
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: RoCoreTools-win-x64
+          if-no-files-found: error
+          path: publish/RoCoreTools.exe
 

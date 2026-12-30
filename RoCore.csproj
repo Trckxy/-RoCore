@@ -1,12 +1,20 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <OutputType>Exe</OutputType>
+    <OutputType>WinExe</OutputType>
+    <OutputType Condition="'$(ToolsBuild)' == 'true'">Exe</OutputType>
+    <AssemblyName Condition="'$(ToolsBuild)' == 'true'">RoCoreTools</AssemblyName>
     <TargetFramework>net10.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <PublishAot Condition="'$(RuntimeIdentifier)' == 'win-x64' and '$(PublishAot)' == ''">true</PublishAot>
     <PublishTrimmed>true</PublishTrimmed>
     <ILLinkTreatWarningsAsErrors>true</ILLinkTreatWarningsAsErrors>
-    <Version>0.2.2</Version>
+    <Version>0.3.0</Version>
   </PropertyGroup>
+  <ItemGroup Condition="'$(ToolsBuild)' == 'true'">
+    <Compile Remove="Launcher.cs" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(ToolsBuild)' != 'true'">
+    <Compile Remove="Program.cs;Renderer.cs;Capture.cs" />
+  </ItemGroup>
 </Project>

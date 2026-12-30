@@ -52,7 +52,7 @@ try
     if (args.Length == 1 && args[0] == "status") return Renderer.Status();
     if (args.Length == 3 && args[0] == "compare") return Capture.Compare(args[1], args[2]);
     if (args.Length != 2)
-        throw new ArgumentException("Usage: RoCore status | RoCore compare <baseline.csv> <trial.csv> | RoCore <auto|d3d11|vulkan|opengl> <ClientAppSettings.json path>");
+        throw new ArgumentException("Usage: RoCoreTools status | RoCoreTools compare <baseline.csv> <trial.csv> | RoCoreTools <auto|d3d11|vulkan|opengl> <ClientAppSettings.json path>");
     return Apply(args[0], Path.GetFullPath(args[1]));
 }
 catch (Exception ex)
@@ -156,7 +156,7 @@ static int Apply(string mode, string path)
         File.Delete(temp);
         throw;
     }
-    Console.WriteLine($"Preference saved: {mode}. Restart Roblox, then reopen RoCore.");
+    Console.WriteLine($"Preference saved: {mode}. Restart Roblox, then reopen RoCoreTools.");
     return 0;
 }
 
