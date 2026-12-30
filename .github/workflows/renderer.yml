@@ -147,12 +147,22 @@ jobs:
           exit 0
       - name: Test double-click launch with an isolated stand-in shortcut
         shell: pwsh
-        timeout-minutes: 2
+        timeout-minutes: 4
         run: |
           $exe = (Resolve-Path .\launcher\RoCore.exe).Path
           $image = [IO.File]::ReadAllBytes($exe)
           $pe = [BitConverter]::ToInt32($image, 0x3c)
           if ([BitConverter]::ToUInt16($image, $pe + 92) -ne 2) { throw 'Expected Windows GUI subsystem' }
+          $fixture = Join-Path $env:RUNNER_TEMP 'window-fixture'
+          dotnet new winforms --no-restore -n RobloxPlayerBeta -o $fixture
+          if ($LASTEXITCODE) { throw 'Fixture creation failed' }
+          @'
+          using System.Windows.Forms;
+          Application.Run(new Form { Text = "Roblox", WindowState = FormWindowState.Minimized });
+          '@ | Set-Content (Join-Path $fixture 'Program.cs')
+          $output = Join-Path $env:RUNNER_TEMP 'window-output'
+          dotnet build $fixture -c Release -o $output
+          if ($LASTEXITCODE) { throw 'Fixture build failed' }
           $folder = Join-Path ([Environment]::GetFolderPath('Programs')) 'Roblox'
           $link = Join-Path $folder 'Roblox Player.lnk'
           if (Test-Path $link) { throw 'Refusing to replace an existing shortcut' }
@@ -163,6 +173,24 @@ jobs:
             $shortcut.TargetPath = (Resolve-Path .\publish\RoCoreTools.exe).Path
             $shortcut.Arguments = 'd3d11 "' + $target + '"'
             $shortcut.Save()
+            $window = Start-Process (Join-Path $output 'RobloxPlayerBeta.exe') -PassThru
+            try {
+              for ($i=0; $i -lt 100 -and $window.MainWindowHandle -eq 0; $i++) {
+                Start-Sleep -Milliseconds 100
+                $window.Refresh()
+              }
+              if ($window.MainWindowTitle -ne 'Roblox') { throw 'Missing stand-in window' }
+              Add-Type -TypeDefinition 'using System; using System.Runtime.InteropServices; public class ViewState { [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr hwnd); }'
+              if (![ViewState]::IsIconic($window.MainWindowHandle)) { throw 'Expected minimized window' }
+              $resume = Start-Process -FilePath $exe -PassThru
+              if (!$resume.WaitForExit(10000) -or $resume.ExitCode -ne 0) { throw 'Resume failed' }
+              Start-Sleep -Milliseconds 500
+              if ([ViewState]::IsIconic($window.MainWindowHandle)) { throw 'Window stayed minimized' }
+              if (Test-Path $target) { throw 'Shortcut ran during resume' }
+              Write-Host 'PASS restored window without starting shortcut'
+            } finally {
+              if (!$window.HasExited) { $window.Kill(); $window.WaitForExit() }
+            }
             $p = Start-Process -FilePath $exe -PassThru
             if (!$p.WaitForExit(15000) -or $p.ExitCode -ne 0) { throw 'Launcher failed to exit' }
             for ($i = 0; $i -lt 100 -and !(Test-Path $target); $i++) { Start-Sleep -Milliseconds 100 }

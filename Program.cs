@@ -17,7 +17,7 @@ try
                 Console.WriteLine("Can't read the Player log. Close Roblox and check again.");
             }
 
-            Console.WriteLine("\n1  Check again\n2  Change renderer\n3  Compare FPS from CSVs\n4  Compare Roblox CPU usage");
+            Console.WriteLine("\n1  Check again\n2  Change renderer\n3  Compare FPS from CSVs\n4  Measure Roblox CPU usage");
             Console.Write("Choose a number or press Enter to exit: ");
             string? choice = Console.ReadLine()?.Trim();
             if (string.IsNullOrEmpty(choice)) { interactive = false; return 0; }

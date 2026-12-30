@@ -43,17 +43,6 @@ internal static class CpuTest
         return Percent(used.TotalSeconds, elapsed, processors);
     }
 
-    private static double? Round(Process player, string label)
-    {
-        Console.WriteLine($"{label}: press Enter here, then switch to Roblox within 10 seconds.");
-        Console.WriteLine("Stay on the same scene for 45 seconds, then return here. Type Q to cancel.");
-        if (Console.ReadLine() is not "") return null;
-        Thread.Sleep(10000);
-        double result = Measure(player, 30, InGame);
-        Console.WriteLine($"{label}: Roblox averaged {result:F2}% of system CPU time over 30 seconds.");
-        return result;
-    }
-
     internal static int Run()
     {
         var players = Process.GetProcessesByName("RobloxPlayerBeta");
@@ -64,18 +53,12 @@ internal static class CpuTest
             return 1;
         }
         using var player = players[0];
-        Console.WriteLine("Let the game finish loading. Keep the camera and graphics quality fixed.");
-        double? baseline = Round(player, "Current settings");
-        if (baseline == null) return 0;
-        Console.WriteLine("In Roblox Settings, note your old Maximum Frame Rate and try a lower cap.");
-        Console.WriteLine("Try 120 if currently above 120, or 60 if above 60. Close Settings and return here.");
-        double? trial = Round(player, "Lower cap");
-        if (trial == null) return 0;
-        double saved = baseline.Value - trial.Value;
-        Console.WriteLine($"Roblox CPU change: {-saved:+0.00;-0.00;0.00} percentage points.");
-        Console.WriteLine(saved > 0
-            ? "CPU time decreased this run. Repeat and keep the cap only if gameplay still feels good."
-            : "No CPU saving this run. Restore your previous cap in Roblox Settings.");
+        Console.WriteLine("Keep your normal FPS limit and graphics. Press Enter, then switch to Roblox within 10 seconds.");
+        Console.WriteLine("Stay in the same scene for 45 seconds. Type Q to cancel.");
+        if (Console.ReadLine() is not "") return 0;
+        Thread.Sleep(10000);
+        double result = Measure(player, 30, InGame);
+        Console.WriteLine($"Roblox averaged {result:F2}% of system CPU time over 30 seconds.");
         return 0;
     }
 }

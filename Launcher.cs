@@ -6,6 +6,48 @@ internal static class Launcher
     [DllImport("user32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
     private static extern int MessageBoxW(nint owner, string message, string title, uint type);
 
+    [DllImport("user32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
+    private static extern nint FindWindowW(string? className, string title);
+
+    [DllImport("user32.dll")]
+    private static extern uint GetWindowThreadProcessId(nint window, out uint id);
+
+    [DllImport("user32.dll")]
+    private static extern int IsIconic(nint window);
+
+    [DllImport("user32.dll")]
+    private static extern int IsWindowVisible(nint window);
+
+    [DllImport("user32.dll")]
+    private static extern int ShowWindowAsync(nint window, int command);
+
+    [DllImport("user32.dll")]
+    private static extern int SetForegroundWindow(nint window);
+
+    // Avoid a process list scan on a normal cold launch. A title alone is not enough.
+    private static bool ResumePlayer()
+    {
+        nint window = FindWindowW(null, "Roblox");
+        if (window == 0 || IsWindowVisible(window) == 0 ||
+            GetWindowThreadProcessId(window, out uint id) == 0) return false;
+        try
+        {
+            using var player = Process.GetProcessById((int)id);
+            if (!player.ProcessName.Equals("RobloxPlayerBeta", StringComparison.OrdinalIgnoreCase) ||
+                GetWindowThreadProcessId(window, out uint owner) == 0 || owner != id)
+                return false;
+            const int restore = 9;
+            if (IsIconic(window) != 0) ShowWindowAsync(window, restore);
+            // Windows can flash the taskbar instead of transferring focus.
+            SetForegroundWindow(window);
+            return GetWindowThreadProcessId(window, out uint current) != 0 && current == id;
+        }
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception)
+        {
+            return false; // The window may have closed during the lookup.
+        }
+    }
+
     [STAThread]
     private static int Main(string[] args)
     {
@@ -13,6 +55,8 @@ internal static class Launcher
         // Never forward command-line data to the shell.
         if (args.Length != 0)
             return Fail("For renderer settings and benchmarks, use RoCoreTools.exe.");
+
+        if (ResumePlayer()) return 0;
 
         foreach (var folder in new[] { Environment.SpecialFolder.Programs, Environment.SpecialFolder.CommonPrograms })
         {
