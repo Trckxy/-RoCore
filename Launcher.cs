@@ -7,7 +7,7 @@ internal static class Launcher
     private static extern int MessageBoxW(nint owner, string message, string title, uint type);
 
     [DllImport("user32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
-    private static extern nint FindWindowW(string? className, string title);
+    private static extern nint FindWindowExW(nint parent, nint after, string? className, string title);
 
     [DllImport("user32.dll")]
     private static extern uint GetWindowThreadProcessId(nint window, out uint id);
@@ -30,8 +30,21 @@ internal static class Launcher
     // Avoid a process list scan on a normal cold launch. A title alone is not enough.
     private static bool ResumePlayer()
     {
-        nint window = FindWindowW(null, "Roblox");
-        if (window == 0 || IsWindowVisible(window) == 0 ||
+        nint window = 0;
+        // A hidden or unrelated window can have the same title. Bound retries
+        // in case windows keep changing order during the search.
+        for (int i = 0; i < 16; i++)
+        {
+            window = FindWindowExW(0, window, null, "Roblox");
+            if (window == 0) break;
+            if (TryResume(window)) return true;
+        }
+        return false;
+    }
+
+    private static bool TryResume(nint window)
+    {
+        if (IsWindowVisible(window) == 0 ||
             GetWindowThreadProcessId(window, out uint id) == 0) return false;
         try
         {

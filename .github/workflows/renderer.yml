@@ -169,7 +169,9 @@ jobs:
           if ($LASTEXITCODE) { throw 'Fixture creation failed' }
           @'
           using System.Windows.Forms;
-          Application.Run(new Form { Text = "Roblox", WindowState = FormWindowState.Minimized });
+          Application.Run(args.Length == 0
+              ? new Form { Text = "Roblox", WindowState = FormWindowState.Minimized }
+              : new Form { Text = "Roblox", TopMost = true });
           '@ | Set-Content (Join-Path $fixture 'Program.cs')
           $output = Join-Path $env:RUNNER_TEMP 'window-output'
           dotnet build $fixture -c Release -o $output
@@ -191,10 +193,23 @@ jobs:
                 $window.Refresh()
               }
               if ($window.MainWindowTitle -ne 'Roblox') { throw 'Missing stand-in window' }
-              Add-Type -TypeDefinition 'using System; using System.Runtime.InteropServices; public class ViewState { [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr hwnd); }'
+              Add-Type -TypeDefinition 'using System; using System.Runtime.InteropServices; public class ViewState { [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern IntPtr FindWindow(IntPtr cls, string name); [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr hwnd); }'
               if (![ViewState]::IsIconic($window.MainWindowHandle)) { throw 'Expected minimized window' }
-              $resume = Start-Process -FilePath $exe -PassThru
-              if (!$resume.WaitForExit(10000) -or $resume.ExitCode -ne 0) { throw 'Resume failed' }
+              $other = Join-Path $output 'OtherApp.exe'
+              Copy-Item (Join-Path $output 'RobloxPlayerBeta.exe') $other
+              $decoy = Start-Process $other -ArgumentList 'decoy' -PassThru
+              try {
+                for ($i=0; $i -lt 100; $i++) {
+                  Start-Sleep -Milliseconds 100
+                  $decoy.Refresh()
+                  if ($decoy.MainWindowHandle -ne 0 -and [ViewState]::FindWindow([IntPtr]::Zero,'Roblox') -eq $decoy.MainWindowHandle) { break }
+                }
+                if ($i -eq 100) { throw 'Same-title fixture did not come first' }
+                $resume = Start-Process -FilePath $exe -PassThru
+                if (!$resume.WaitForExit(10000) -or $resume.ExitCode -ne 0) { throw 'Resume failed' }
+              } finally {
+                if (!$decoy.HasExited) { $decoy.Kill(); $decoy.WaitForExit() }
+              }
               Start-Sleep -Milliseconds 500
               if ([ViewState]::IsIconic($window.MainWindowHandle)) { throw 'Window stayed minimized' }
               if (Test-Path $target) { throw 'Shortcut ran during resume' }
