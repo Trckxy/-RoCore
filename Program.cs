@@ -121,10 +121,8 @@ static int ShowSavedSettings(string path, DateTime? startedUtc = null)
 
     using (file)
     {
-        const int maxSettingsBytes = 256 * 1024;
-        if (file.Length > maxSettingsBytes)
-            throw new InvalidDataException("Settings file is too large to inspect.");
-        using var document = JsonDocument.Parse(file, new JsonDocumentOptions { AllowDuplicateProperties = false });
+        var bytes = ReadSettings(file);
+        using var document = JsonDocument.Parse(JsonWithoutBom(bytes), new JsonDocumentOptions { AllowDuplicateProperties = false });
         var settings = document.RootElement;
         if (settings.ValueKind != JsonValueKind.Object)
             throw new InvalidDataException("Expected JSON object.");
@@ -215,11 +213,14 @@ static int Apply(string mode, string path)
         Console.WriteLine("No override file. Nothing changed.");
         return 0;
     }
-    byte[] original = exists ? File.ReadAllBytes(path) : [];
-    ReadOnlySpan<byte> json = original;
-    if (json.StartsWith(System.Text.Encoding.UTF8.Preamble)) json = json[3..];
+    byte[] original = [];
+    if (exists)
+    {
+        using var input = File.Open(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
+        original = ReadSettings(input);
+    }
     JsonObject settings = exists
-        ? JsonNode.Parse(json, documentOptions: new() { AllowDuplicateProperties = false }) as JsonObject ?? throw new InvalidDataException("Expected JSON object")
+        ? JsonNode.Parse(JsonWithoutBom(original).Span, documentOptions: new() { AllowDuplicateProperties = false }) as JsonObject ?? throw new InvalidDataException("Expected JSON object")
         : new();
     bool changed = false;
     foreach (var (flag, _) in Renderer.Preferences)
@@ -257,7 +258,7 @@ static int Apply(string mode, string path)
             settings.WriteTo(writer);
         if (exists)
         {
-            if (!original.AsSpan().SequenceEqual(File.ReadAllBytes(path)))
+            if (!MatchesSettings(path, original))
                 throw new IOException("Settings changed while editing. Retry.");
             string backup = path + "." + Guid.NewGuid().ToString("N") + ".bak";
             File.Replace(temp, path, backup);
@@ -272,6 +273,44 @@ static int Apply(string mode, string path)
     }
     Console.WriteLine($"Preference saved: {mode}. Restart Roblox, then reopen RoCoreTools.");
     return 0;
+}
+
+static byte[] ReadSettings(FileStream file)
+{
+    const int maxSettingsBytes = 4 * 1024 * 1024;
+    long size = file.Length;
+    if (size > maxSettingsBytes)
+        throw new InvalidDataException("ClientAppSettings.json exceeds the 4 MiB limit.");
+
+    byte[] bytes = new byte[(int)size];
+    file.ReadExactly(bytes);
+    if (file.ReadByte() != -1)
+        throw new IOException("Settings changed while reading. Retry.");
+    return bytes;
+}
+
+static ReadOnlyMemory<byte> JsonWithoutBom(byte[] bytes)
+{
+    ReadOnlyMemory<byte> json = bytes;
+    return json.Span.StartsWith(System.Text.Encoding.UTF8.Preamble) ? json[3..] : json;
+}
+
+static bool MatchesSettings(string path, ReadOnlySpan<byte> original)
+{
+    using var input = File.Open(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
+    if (input.Length != original.Length) return false;
+
+    Span<byte> buffer = stackalloc byte[8192];
+    while (!original.IsEmpty)
+    {
+        int length = Math.Min(original.Length, buffer.Length);
+        var chunk = buffer[..length];
+        if (input.ReadAtLeast(chunk, length, throwIfEndOfStream: false) != length ||
+            !chunk.SequenceEqual(original[..length]))
+            return false;
+        original = original[length..];
+    }
+    return input.ReadByte() == -1;
 }
 
 static bool Enabled(JsonNode? node) => node is JsonValue value &&

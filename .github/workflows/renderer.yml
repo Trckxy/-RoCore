@@ -80,6 +80,10 @@ jobs:
           if ($count -ne 1) { throw "Missing original backup" }
           $string = '{"FFlagDebugGraphicsPreferVulkan":"True","keep":123}'
           Set-Content $path $string -Encoding utf8BOM
+          $report = & .\publish\RoCoreTools.exe settings $path
+          if ($LASTEXITCODE -ne 0 -or $report -notcontains 'Saved renderer preference: Vulkan') {
+            throw 'Saved settings failed to read UTF-8 BOM'
+          }
           $hash = (Get-FileHash $path).Hash
           Apply vulkan
           if ((Get-FileHash $path).Hash -ne $hash) { throw "Rewrote existing string" }
@@ -160,6 +164,14 @@ jobs:
           }
           Write-Host 'PASS saved renderer preferences and conflicts are identified'
           Write-Host 'PASS read-only saved settings report'
+          ('{"padding":"' + ('x' * (4 * 1024 * 1024)) + '"}') | Set-Content $path
+          $largeHash = (Get-FileHash $path).Hash
+          foreach ($command in 'settings','d3d11') {
+            $largeReport = & .\publish\RoCoreTools.exe $command $path 2>&1
+            if ($LASTEXITCODE -ne 1 -or !($largeReport -match '4 MiB limit') -or (Get-FileHash $path).Hash -ne $largeHash) {
+              throw "Oversized settings were read or edited by $command"
+            }
+          }
           $path = Join-Path $dir 'new folder\ClientAppSettings.json'
           $menu = ' ' | & .\publish\RoCoreTools.exe
           if ($LASTEXITCODE -ne 0 -or !($menu -match 'RoCore Tools')) { throw 'Menu failure' }
@@ -192,6 +204,12 @@ jobs:
           Add-Content $second 'RobloxPlayerBeta.exe,3,4,8'
           & .\publish\RoCoreTools.exe compare $first $second
           if ($LASTEXITCODE -ne 1) { throw 'Mixed swap chains accepted' }
+          @('Application,ProcessID,SwapChainAddress,MsBetweenPresents,msbetweenpresents','RobloxPlayerBeta.exe,2,2,10,20') | Set-Content $second
+          $invalidReport = & .\publish\RoCoreTools.exe compare $first $second 2>&1
+          if ($LASTEXITCODE -ne 1 -or !($invalidReport -match 'Duplicate CSV column')) { throw 'Duplicate CSV column accepted' }
+          @($header,'RobloxPlayerBeta.exe,2,,10') | Set-Content $second
+          $invalidReport = & .\publish\RoCoreTools.exe compare $first $second 2>&1
+          if ($LASTEXITCODE -ne 1 -or !($invalidReport -match 'lacks a process ID or swap chain')) { throw 'Frame without swap chain accepted' }
           # Ten seconds per cycle: nine seconds at 100 FPS, one second at 50 FPS.
           $steady = @('RobloxPlayerBeta.exe,2,2,10') * 1000
           $cycle = (@('RobloxPlayerBeta.exe,2,2,10') * 900) + (@('RobloxPlayerBeta.exe,2,2,20') * 50)
