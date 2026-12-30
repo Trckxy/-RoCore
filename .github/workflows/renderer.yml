@@ -188,6 +188,11 @@ jobs:
               if ([ViewState]::IsIconic($window.MainWindowHandle)) { throw 'Window stayed minimized' }
               if (Test-Path $target) { throw 'Shortcut ran during resume' }
               Write-Host 'PASS restored window without starting shortcut'
+              $again = Start-Process -FilePath $exe -PassThru
+              if (!$again.WaitForExit(10000) -or $again.ExitCode -ne 0) { throw 'Repeat activation failed' }
+              Start-Sleep -Milliseconds 500
+              if ([ViewState]::IsIconic($window.MainWindowHandle) -or (Test-Path $target)) { throw 'Repeat activation changed the window or launched a shortcut' }
+              Write-Host 'PASS running Player remains open on repeat activation'
             } finally {
               if (!$window.HasExited) { $window.Kill(); $window.WaitForExit() }
             }

@@ -15,7 +15,14 @@ try
         try { CpuTest.Measure(self, 1, _ => false); }
         catch (InvalidOperationException) { rejected = true; }
         Check(rejected, "reject unfocused sample");
-        double measured = CpuTest.Measure(self, 1, id => id == self.Id);
+        int checks = 0;
+        rejected = false;
+        try { CpuTest.Measure(self, 1, _ => ++checks == 1); }
+        catch (InvalidOperationException) { rejected = true; }
+        Check(rejected && checks == 2, "reject focus loss during measurement");
+        checks = 0;
+        double measured = CpuTest.Measure(self, 2, id => { checks++; return id == self.Id; });
+        Check(checks == 3, "initial and once-per-second foreground checks");
         Check(measured >= 0 && measured <= 100, "Windows CPU time sampling");
     }
     void Touch(string name)

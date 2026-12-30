@@ -22,6 +22,9 @@ internal static class Launcher
     private static extern int ShowWindowAsync(nint window, int command);
 
     [DllImport("user32.dll")]
+    private static extern nint GetForegroundWindow();
+
+    [DllImport("user32.dll")]
     private static extern int SetForegroundWindow(nint window);
 
     // Avoid a process list scan on a normal cold launch. A title alone is not enough.
@@ -38,6 +41,7 @@ internal static class Launcher
                 return false;
             const int restore = 9;
             if (IsIconic(window) != 0) ShowWindowAsync(window, restore);
+            else if (GetForegroundWindow() == window) return true;
             // Windows can flash the taskbar instead of transferring focus.
             SetForegroundWindow(window);
             return GetWindowThreadProcessId(window, out uint current) != 0 && current == id;
@@ -58,7 +62,8 @@ internal static class Launcher
 
         if (ResumePlayer()) return 0;
 
-        foreach (var folder in new[] { Environment.SpecialFolder.Programs, Environment.SpecialFolder.CommonPrograms })
+        ReadOnlySpan<Environment.SpecialFolder> folders = [Environment.SpecialFolder.Programs, Environment.SpecialFolder.CommonPrograms];
+        foreach (var folder in folders)
         {
             string programs = Environment.GetFolderPath(folder);
             if (string.IsNullOrEmpty(programs)) continue;

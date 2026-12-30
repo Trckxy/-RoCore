@@ -21,21 +21,30 @@ internal static class CpuTest
 
     private static bool InGame(int id)
     {
-        GetWindowThreadProcessId(GetForegroundWindow(), out uint foreground);
-        return foreground == id;
+        nint window = GetForegroundWindow();
+        return window != 0 && GetWindowThreadProcessId(window, out uint foreground) != 0 && foreground == id;
     }
 
     internal static double Measure(Process player, int seconds, Func<int, bool> focused)
     {
+        if (seconds <= 0) throw new ArgumentOutOfRangeException(nameof(seconds));
+        int id = player.Id;
+        const string interrupted = "Roblox lost focus or closed. Retry and keep the game in front.";
+        if (!focused(id)) throw new InvalidOperationException(interrupted);
+
         uint processors = GetActiveProcessorCount(ushort.MaxValue);
         var before = player.TotalProcessorTime;
         var start = Stopwatch.GetTimestamp();
-        for (int i = 0; i <= seconds; i++)
+        // The foreground PID check also rejects a closed window. Check process exit once at the end.
+        for (int i = 1; i <= seconds; i++)
         {
-            if (player.HasExited || !focused(player.Id))
-                throw new InvalidOperationException("Roblox lost focus or closed. Retry and keep the game in front.");
-            if (i < seconds) Thread.Sleep(1000);
+            int remaining = (int)Math.Ceiling(i * 1000.0 - Stopwatch.GetElapsedTime(start).TotalMilliseconds);
+            if (remaining <= 0)
+                throw new InvalidOperationException("Missed a focus check. Please retry.");
+            Thread.Sleep(remaining);
+            if (!focused(id)) throw new InvalidOperationException(interrupted);
         }
+        if (player.HasExited) throw new InvalidOperationException(interrupted);
         var used = player.TotalProcessorTime - before;
         var elapsed = Stopwatch.GetElapsedTime(start).TotalSeconds;
         if (elapsed > seconds + 2)
