@@ -11,14 +11,25 @@ try
         Console.WriteLine("RoCore  |  Smart Renderer\n");
         Console.WriteLine("1  Check last Roblox session (read only)");
         Console.WriteLine("2  Automatic (clear renderer preferences)");
-        Console.WriteLine("3  DirectX 11\n4  Vulkan (experimental)\n5  OpenGL (experimental)\nEnter to exit");
+        Console.WriteLine("3  DirectX 11\n4  Vulkan (experimental)\n5  OpenGL (experimental)\n6  Compare two PresentMon CSVs (optional)\nEnter to exit");
         string? mode = Console.ReadLine()?.Trim() switch
         {
-            "1" => "status", "2" => "auto", "3" => "d3d11", "4" => "vulkan", "5" => "opengl",
-            "" or null => null, _ => throw new ArgumentException("Choose 1 through 5.")
+            "1" => "status", "2" => "auto", "3" => "d3d11", "4" => "vulkan", "5" => "opengl", "6" => "compare",
+            "" or null => null, _ => throw new ArgumentException("Choose 1 through 6.")
         };
         if (mode is null) return 0;
         if (mode == "status") return Renderer.Status();
+
+        if (mode == "compare")
+        {
+            Console.Write("Baseline CSV path: ");
+            string? first = Console.ReadLine()?.Trim().Trim('"');
+            if (string.IsNullOrEmpty(first)) return 0;
+            Console.Write("Trial CSV path: ");
+            string? second = Console.ReadLine()?.Trim().Trim('"');
+            if (string.IsNullOrEmpty(second)) return 0;
+            return Capture.Compare(first, second);
+        }
 
         var targets = Renderer.FindTargets();
         if (targets.Count == 0)
@@ -31,8 +42,9 @@ try
         args = [mode, targets[choice - 1]];
     }
     if (args.Length == 1 && args[0] == "status") return Renderer.Status();
+    if (args.Length == 3 && args[0] == "compare") return Capture.Compare(args[1], args[2]);
     if (args.Length != 2)
-        throw new ArgumentException("Usage: RoCore status | RoCore <auto|d3d11|vulkan|opengl> <ClientAppSettings.json path>");
+        throw new ArgumentException("Usage: RoCore status | RoCore compare <baseline.csv> <trial.csv> | RoCore <auto|d3d11|vulkan|opengl> <ClientAppSettings.json path>");
     return Apply(args[0], Path.GetFullPath(args[1]));
 }
 catch (Exception ex)
@@ -66,6 +78,9 @@ static int Apply(string mode, string path)
     if (Directory.Exists(path) || new FileInfo(path).LinkTarget != null)
         throw new IOException("Choose a regular settings file.");
 
+    var parent = new FileInfo(path).Directory!;
+    if (parent.LinkTarget != null)
+        throw new IOException("Settings directory is a link. Choose the real path.");
     bool exists = File.Exists(path);
     if (!exists && selected == null)
     {

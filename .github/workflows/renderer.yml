@@ -67,6 +67,35 @@ jobs:
           if (!(Test-Path $path)) { throw "Missing new file" }
           $menu = ' ' | & .\publish\RoCore.exe
           if ($LASTEXITCODE -ne 0 -or !($menu -match 'Smart Renderer')) { throw 'Menu failure' }
+          $invalid = @('[]', 'null', '{"a":1,"a":2}', '{"a":')
+          foreach ($bad in $invalid) {
+            Set-Content $path $bad
+            $before = (Get-FileHash $path).Hash
+            & .\publish\RoCore.exe d3d11 $path
+            if ($LASTEXITCODE -ne 1 -or (Get-FileHash $path).Hash -ne $before) { throw "Invalid file changed" }
+          }
+          Set-Content $path '{"FFlagDebugGraphicsPreferVulkan":"False","nested":{"key":[1,true,null]}}'
+          Apply vulkan
+          $fixed = Get-Content $path -Raw | ConvertFrom-Json
+          if ($fixed.FFlagDebugGraphicsPreferVulkan -isnot [string] -or $fixed.FFlagDebugGraphicsPreferVulkan -cne 'True' -or $fixed.nested.key.Count -ne 3) { throw 'Type preservation failed' }
+          $before = (Get-FileHash $path).Hash
+          & .\publish\RoCore.exe unknown $path
+          if ($LASTEXITCODE -ne 1 -or (Get-FileHash $path).Hash -ne $before) { throw 'Invalid choice accepted' }
+          & .\publish\RoCore.exe auto (Join-Path $dir 'other.json')
+          if ($LASTEXITCODE -ne 1) { throw 'Unexpected filename accepted' }
+          $first = Join-Path $dir 'baseline.csv'
+          $second = Join-Path $dir 'trial.csv'
+          $header = 'Application,ProcessID,SwapChainAddress,MsBetweenPresents'
+          $a = @($header,'Other.exe,1,1,500','RobloxPlayerBeta.exe,2,2,NA') + (@('RobloxPlayerBeta.exe,2,2,5','RobloxPlayerBeta.exe,2,2,15') * 500)
+          $b = @($header) + (@('RobloxPlayerBeta.exe,3,3,8') * 1250)
+          $a | Set-Content $first
+          $b | Set-Content $second
+          $result = & .\publish\RoCore.exe compare $first $second
+          $result | Write-Host
+          if ($LASTEXITCODE -ne 0 -or !($result -match '100.0 FPS  \|  p99 15.00') -or !($result -match '125.0 FPS') -or !($result -match '\+25.0%')) { throw 'Incorrect FPS or percentile' }
+          Add-Content $second 'RobloxPlayerBeta.exe,3,4,8'
+          & .\publish\RoCore.exe compare $first $second
+          if ($LASTEXITCODE -ne 1) { throw 'Mixed swap chains accepted' }
           $times = 1..7 | ForEach-Object { (Measure-Command { Apply vulkan }).TotalMilliseconds }
           Write-Host "Median unchanged launch ms (7 runs): $(($times | Sort-Object)[3])"
           Get-FileHash .\publish\RoCore.exe -Algorithm SHA256 | Format-List
@@ -74,4 +103,6 @@ jobs:
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         with:
           name: RoCore-win-x64
+          if-no-files-found: error
           path: publish/
+

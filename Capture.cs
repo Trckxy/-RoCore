@@ -1,0 +1,60 @@
+using System.Globalization;
+using Microsoft.VisualBasic.FileIO;
+
+// Offline only. No polling, overlay, or data collection during play.
+internal readonly record struct Capture(string Metric, int Count, double Seconds, double P99)
+{
+    public double Fps => Count / Seconds;
+
+    internal static Capture Read(string path)
+    {
+        if (!path.EndsWith(".csv", StringComparison.OrdinalIgnoreCase))
+            throw new ArgumentException("Choose a PresentMon per-frame CSV.");
+        using var csv = new TextFieldParser(path);
+        csv.SetDelimiters(",");
+        string[] headers = csv.ReadFields() ?? throw new InvalidDataException("Empty capture.");
+        int Column(string name) => Array.FindIndex(headers, x => x.Equals(name, StringComparison.OrdinalIgnoreCase));
+        int app = Column("Application"), pid = Column("ProcessID"), chain = Column("SwapChainAddress");
+        int time = Column("MsBetweenPresents");
+        if (time < 0) time = Column("FrameTime");
+        if (app < 0 || time < 0 || pid < 0 || chain < 0)
+            throw new InvalidDataException("Use a per-frame export with Application, ProcessID, SwapChainAddress and MsBetweenPresents or FrameTime.");
+
+        var frames = new List<double>();
+        double total = 0;
+        (string, string)? source = null;
+        while (csv.ReadFields() is { } row)
+        {
+            if (row.Length != headers.Length) throw new InvalidDataException("Incomplete CSV row.");
+            if (!Path.GetFileName(row[app]).Equals("RobloxPlayerBeta.exe", StringComparison.OrdinalIgnoreCase)) continue;
+            source ??= (row[pid], row[chain]);
+            if (source.Value != (row[pid], row[chain]))
+                throw new InvalidDataException("Multiple Roblox processes or swap chains. Capture one game window.");
+            if (frames.Count == 0 && (row[time] is "" or "NA" or "N/A")) continue;
+            if (!double.TryParse(row[time], NumberStyles.Float, CultureInfo.InvariantCulture, out double ms)
+                || !double.IsFinite(ms) || ms < 0 || ms > 60000)
+                throw new InvalidDataException("Invalid frame time.");
+            if (frames.Count == 0 && ms == 0) continue;
+            if (frames.Count >= 1_000_000) throw new InvalidDataException("Use a shorter capture.");
+            frames.Add(ms);
+            total += ms;
+        }
+        if (frames.Count < 100 || total < 10000)
+            throw new InvalidDataException("Need 10+ seconds and 100+ Roblox frames. Aim for 60 seconds.");
+        frames.Sort();
+        return new(headers[time], frames.Count, total / 1000, frames[(int)Math.Ceiling(frames.Count * .99) - 1]);
+    }
+
+    internal static int Compare(string baseline, string trial)
+    {
+        var a = Read(baseline);
+        var b = Read(trial);
+        if (!a.Metric.Equals(b.Metric, StringComparison.OrdinalIgnoreCase))
+            throw new InvalidDataException("Use the same frame-time metric in both exports.");
+        Console.WriteLine($"Baseline  {a.Fps:F1} FPS  |  p99 {a.P99:F2} ms  |  {a.Seconds:F1} s");
+        Console.WriteLine($"Trial     {b.Fps:F1} FPS  |  p99 {b.P99:F2} ms  |  {b.Seconds:F1} s");
+        Console.WriteLine($"Average FPS change: {(b.Fps / a.Fps - 1) * 100:+0.0;-0.0;0.0}%");
+        Console.WriteLine("Lower p99 frame time is better. Repeat with the same scene and verify the renderer separately.");
+        return 0;
+    }
+}
