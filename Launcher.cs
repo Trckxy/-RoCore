@@ -31,7 +31,7 @@ internal static class Launcher
     [DllImport("kernel32.dll")]
     private static extern SafeProcessHandle OpenProcess(uint access, int inheritHandle, uint id);
 
-    [DllImport("kernel32.dll", ExactSpelling = true, SetLastError = true)]
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, ExactSpelling = true, SetLastError = true)]
     private static extern int QueryFullProcessImageNameW(SafeProcessHandle process, uint flags, ref char path, ref int size);
 
     private enum Resume { Missing, Requested, Failed }
