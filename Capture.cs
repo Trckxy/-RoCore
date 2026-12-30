@@ -10,7 +10,12 @@ internal readonly record struct Capture(string Metric, int Count, double Seconds
     {
         if (!path.EndsWith(".csv", StringComparison.OrdinalIgnoreCase))
             throw new ArgumentException("Choose a PresentMon per-frame CSV.");
-        using var csv = new TextFieldParser(path);
+        using var file = OpenCapture(path);
+        const int maxCaptureBytes = 256 * 1024 * 1024;
+        if (file.Length > maxCaptureBytes)
+            throw new InvalidDataException("Capture exceeds 256 MiB. Record a shorter run.");
+
+        using var csv = new TextFieldParser(file);
         csv.SetDelimiters(",");
         string[] headers = csv.ReadFields() ?? throw new InvalidDataException("Empty capture.");
         int Column(string name)
@@ -56,6 +61,18 @@ internal readonly record struct Capture(string Metric, int Count, double Seconds
         double worstSecond = WorstSecond(frames);
         frames.Sort();
         return new(headers[time], frames.Count, total / 1000, frames[(int)Math.Ceiling(frames.Count * .99) - 1], worstSecond);
+    }
+
+    private static FileStream OpenCapture(string path)
+    {
+        try
+        {
+            return File.Open(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+        }
+        catch (IOException ex) when ((ex.HResult & 0xffff) == 32)
+        {
+            throw new IOException("The CSV is in use. Stop the capture and try again.", ex);
+        }
     }
 
     private static double WorstSecond(List<double> frames)

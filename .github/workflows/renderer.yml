@@ -210,6 +210,18 @@ jobs:
           @($header,'RobloxPlayerBeta.exe,2,,10') | Set-Content $second
           $invalidReport = & .\publish\RoCoreTools.exe compare $first $second 2>&1
           if ($LASTEXITCODE -ne 1 -or !($invalidReport -match 'lacks a process ID or swap chain')) { throw 'Frame without swap chain accepted' }
+          $writing = [IO.File]::Open($second, 'Open', 'Write', 'ReadWrite')
+          try {
+            $check = & .\publish\RoCoreTools.exe compare $first $second 2>&1
+            if ($LASTEXITCODE -ne 1 -or !($check -match 'Stop the capture')) { throw 'Active CSV writer was accepted' }
+          } finally {
+            $writing.Dispose()
+          }
+          $large = [IO.File]::Open($second, 'Open', 'Write', 'None')
+          try { $large.SetLength(256MB + 1) } finally { $large.Dispose() }
+          $check = & .\publish\RoCoreTools.exe compare $first $second 2>&1
+          if ($LASTEXITCODE -ne 1 -or !($check -match 'exceeds 256 MiB')) { throw 'Oversized CSV was accepted' }
+          Write-Host 'PASS active and oversized capture files are rejected'
           # Ten seconds per cycle: nine seconds at 100 FPS, one second at 50 FPS.
           $steady = @('RobloxPlayerBeta.exe,2,2,10') * 1000
           $cycle = (@('RobloxPlayerBeta.exe,2,2,10') * 900) + (@('RobloxPlayerBeta.exe,2,2,20') * 50)
