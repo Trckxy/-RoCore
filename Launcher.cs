@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Runtime.InteropServices;
+using Microsoft.Win32.SafeHandles;
 
 internal static class Launcher
 {
@@ -27,6 +28,12 @@ internal static class Launcher
     [DllImport("user32.dll")]
     private static extern int SetForegroundWindow(nint window);
 
+    [DllImport("kernel32.dll")]
+    private static extern SafeProcessHandle OpenProcess(uint access, int inheritHandle, uint id);
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, ExactSpelling = true, SetLastError = true)]
+    private static extern int QueryFullProcessImageNameW(SafeProcessHandle process, uint flags, ref char path, ref int size);
+
     private enum Resume { Missing, Requested, Failed }
 
     // Avoid a process list scan on a normal cold launch. A title alone is not enough.
@@ -53,9 +60,9 @@ internal static class Launcher
             GetWindowThreadProcessId(window, out uint id) == 0) return Resume.Missing;
         try
         {
-            using var player = Process.GetProcessById((int)id);
-            if (!player.ProcessName.Equals("RobloxPlayerBeta", StringComparison.OrdinalIgnoreCase) ||
-                !StillOwned(window, id))
+            const uint queryLimitedInformation = 0x1000;
+            using var player = OpenProcess(queryLimitedInformation, 0, id);
+            if (player.IsInvalid || !IsPlayer(player, id) || !StillOwned(window, id))
                 return Resume.Missing;
             const int restore = 9;
             bool minimized = IsIconic(window) != 0;
@@ -73,6 +80,20 @@ internal static class Launcher
         {
             return Resume.Missing; // The window may have closed during the lookup.
         }
+    }
+
+    private static bool IsPlayer(SafeProcessHandle player, uint id)
+    {
+        Span<char> path = stackalloc char[512];
+        int size = path.Length;
+        if (QueryFullProcessImageNameW(player, 0, ref MemoryMarshal.GetReference(path), ref size) != 0)
+            return Path.GetFileName(path[..size]).Equals("RobloxPlayerBeta.exe", StringComparison.OrdinalIgnoreCase);
+
+        const int insufficientBuffer = 122;
+        if (Marshal.GetLastPInvokeError() != insufficientBuffer) return false;
+        // Keep compatibility with installations under a very long path.
+        using var fallback = Process.GetProcessById((int)id);
+        return fallback.ProcessName.Equals("RobloxPlayerBeta", StringComparison.OrdinalIgnoreCase);
     }
 
     private static bool StillOwned(nint window, uint id) =>
