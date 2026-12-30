@@ -54,7 +54,7 @@ internal static class Launcher
         public nint Process;
     }
 
-    [DllImport("shell32.dll", ExactSpelling = true)]
+    [DllImport("shell32.dll", ExactSpelling = true, SetLastError = true)]
     private static extern int ShellExecuteExW(ref ShellExecuteInfo info);
 
     [DllImport("ole32.dll", ExactSpelling = true)]
@@ -64,6 +64,7 @@ internal static class Launcher
     private static extern void CoUninitialize();
 
     private enum Resume { Missing, Requested, Failed }
+    private enum ShortcutLaunch { Failed, Opened, Cancelled }
 
     // Avoid a process list scan on a normal cold launch. A title alone is not enough.
     private static Resume ResumePlayer()
@@ -156,7 +157,11 @@ internal static class Launcher
             string shortcut = Path.Combine(programs, "Roblox", "Roblox Player.lnk");
             if (!File.Exists(shortcut)) continue;
             // Let the installed shortcut handle client updates and startup arguments.
-            if (LaunchShortcut(shortcut)) return 0;
+            switch (LaunchShortcut(shortcut))
+            {
+                case ShortcutLaunch.Opened: return 0;
+                case ShortcutLaunch.Cancelled: return 1;
+            }
             shortcutFailed = true;
         }
         return Fail(shortcutFailed
@@ -164,11 +169,11 @@ internal static class Launcher
             : "Roblox Player shortcut missing. Check the desktop Player installation in your Windows Start menu.");
     }
 
-    private static bool LaunchShortcut(string shortcut)
+    private static ShortcutLaunch LaunchShortcut(string shortcut)
     {
         const uint apartmentThreaded = 0x2;
         const uint disableOle1Dde = 0x4;
-        if (CoInitializeEx(0, apartmentThreaded | disableOle1Dde) < 0) return false;
+        if (CoInitializeEx(0, apartmentThreaded | disableOle1Dde) < 0) return ShortcutLaunch.Failed;
 
         try
         {
@@ -183,7 +188,11 @@ internal static class Launcher
                 File = shortcut,
                 Show = showNormal
             };
-            return ShellExecuteExW(ref info) != 0;
+            if (ShellExecuteExW(ref info) != 0) return ShortcutLaunch.Opened;
+            const int cancelled = 1223;
+            return Marshal.GetLastPInvokeError() == cancelled
+                ? ShortcutLaunch.Cancelled
+                : ShortcutLaunch.Failed;
         }
         finally
         {

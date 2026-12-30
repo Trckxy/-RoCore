@@ -388,6 +388,19 @@ jobs:
               throw 'Shared shortcut did not apply the fixture settings'
             }
             Write-Host 'PASS shared shortcut opens when the user shortcut is absent'
+            $invalidExe = Join-Path $output 'InvalidShortcutTarget.exe'
+            Set-Content -LiteralPath $invalidExe -Value 'This fixture is not a valid executable.'
+            $invalidShortcut = (New-Object -ComObject WScript.Shell).CreateShortcut($link)
+            $invalidShortcut.TargetPath = $invalidExe
+            $invalidShortcut.Save()
+            Remove-Item -LiteralPath $target
+            $recovered = Start-Process -FilePath $exe -PassThru
+            if (!$recovered.WaitForExit(15000) -or $recovered.ExitCode -ne 0) { throw 'Broken user shortcut fallback failed' }
+            for ($i=0; $i -lt 100 -and !(Test-Path $target); $i++) { Start-Sleep -Milliseconds 100 }
+            if (!(Test-Path $target) -or (Get-Content $target -Raw | ConvertFrom-Json).FFlagDebugGraphicsPreferD3D11 -ne $true) {
+              throw 'Shared shortcut did not run after the broken user shortcut'
+            }
+            Write-Host 'PASS shared shortcut opens after a broken user shortcut'
             Get-FileHash $exe -Algorithm SHA256 | Format-List
           } finally {
             Remove-Item -LiteralPath $link,$commonLink -ErrorAction SilentlyContinue
