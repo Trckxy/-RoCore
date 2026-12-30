@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using System.Runtime.InteropServices;
 using Microsoft.Win32.SafeHandles;
 
@@ -33,6 +32,36 @@ internal static class Launcher
 
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, ExactSpelling = true, SetLastError = true)]
     private static extern int QueryFullProcessImageNameW(SafeProcessHandle process, uint flags, ref char path, ref int size);
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct ShellExecuteInfo
+    {
+        public uint Size;
+        public uint Mask;
+        public nint Window;
+        public nint Verb;
+        [MarshalAs(UnmanagedType.LPWStr)]
+        public string File;
+        public nint Parameters;
+        public nint Directory;
+        public int Show;
+        public nint Instance;
+        public nint IdList;
+        public nint Class;
+        public nint ClassKey;
+        public uint HotKey;
+        public nint IconOrMonitor;
+        public nint Process;
+    }
+
+    [DllImport("shell32.dll", ExactSpelling = true)]
+    private static extern int ShellExecuteExW(ref ShellExecuteInfo info);
+
+    [DllImport("ole32.dll", ExactSpelling = true)]
+    private static extern int CoInitializeEx(nint reserved, uint flags);
+
+    [DllImport("ole32.dll", ExactSpelling = true)]
+    private static extern void CoUninitialize();
 
     private enum Resume { Missing, Requested, Failed }
 
@@ -126,20 +155,40 @@ internal static class Launcher
             if (string.IsNullOrEmpty(programs)) continue;
             string shortcut = Path.Combine(programs, "Roblox", "Roblox Player.lnk");
             if (!File.Exists(shortcut)) continue;
-            try
-            {
-                // Let the installed shortcut handle client updates and startup arguments.
-                using var launch = Process.Start(new ProcessStartInfo(shortcut) { UseShellExecute = true });
-                return 0;
-            }
-            catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or IOException or InvalidOperationException)
-            {
-                shortcutFailed = true;
-            }
+            // Let the installed shortcut handle client updates and startup arguments.
+            if (LaunchShortcut(shortcut)) return 0;
+            shortcutFailed = true;
         }
         return Fail(shortcutFailed
             ? "Windows could not open the Roblox Player shortcut. Check it in the Start menu."
             : "Roblox Player shortcut missing. Check the desktop Player installation in your Windows Start menu.");
+    }
+
+    private static bool LaunchShortcut(string shortcut)
+    {
+        const uint apartmentThreaded = 0x2;
+        const uint disableOle1Dde = 0x4;
+        if (CoInitializeEx(0, apartmentThreaded | disableOle1Dde) < 0) return false;
+
+        try
+        {
+            const uint noAsync = 0x100;
+            const uint noErrorUi = 0x400;
+            const int showNormal = 1;
+            // Finish shell handoff before exiting. No child process handle is needed.
+            var info = new ShellExecuteInfo
+            {
+                Size = (uint)Marshal.SizeOf<ShellExecuteInfo>(),
+                Mask = noAsync | noErrorUi,
+                File = shortcut,
+                Show = showNormal
+            };
+            return ShellExecuteExW(ref info) != 0;
+        }
+        finally
+        {
+            CoUninitialize();
+        }
     }
 
     private static int Fail(string message)
