@@ -16,6 +16,17 @@ RoCore leaves current graphics preferences in place. If you have already tuned t
 4. If frame times are high, check GPU Busy in [Intel PresentMon](https://game.intel.com/gb/intel-presentmon/) in a separate diagnostic run. If GPU Busy drops but p99 is similar, the scene may still be limited by another part of the frame. Compare before changing a second setting.
 5. To undo, close Roblox. Remove only the file you added or restore the original two values from backup, deleting keys that were previously absent. Preserve any later unrelated edits. The renderer reset in Tools leaves LOD alone.
 
+## Optional LOD presets with texture quality
+
+Both presets use the 200/400 geometry LOD. They enable Roblox's [allowlisted texture override](https://devforum.roblox.com/t/allowlist-for-local-client-configuration-via-fast-flags/3966569) and differ only in the requested texture level.
+
+| Preset | Geometry LOD | Texture level |
+| --- | --- | --- |
+| [High textures](presets/lod-textures-high/ClientAppSettings.json) | 200 / 400 | 3 |
+| [Medium textures](presets/lod-textures-medium/ClientAppSettings.json) | 200 / 400 | 2 |
+
+Choose one file from the **RoCore-graphics-presets** artifact or the links above. Follow the LOD installation steps and merge the four keys if a settings file already exists. Restart Roblox after each swap. Compare at the same graphics level, renderer, resolution, scene, and FPS cap. Use the regular 200/400 preset without the texture override keys when you want Roblox to choose texture quality. For rollback, restore the prior values of the four edited keys and remove any of those keys that were absent before the experiment.
+
 ## Optional 2× MSAA experiment
 
 [2× MSAA preset](presets/msaa-2x/ClientAppSettings.json) requests two anti-aliasing samples through Roblox's [allowlisted flag](https://devforum.roblox.com/t/allowlist-for-local-client-configuration-via-fast-flags/3966569). It changes only the MSAA request. Depending on the client and renderer, Roblox may already select two samples or fewer, or may disregard the request. Inspect edges in motion and use measurements to decide whether to keep it.

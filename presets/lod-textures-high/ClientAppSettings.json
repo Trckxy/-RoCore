@@ -1,0 +1,6 @@
+{
+  "DFIntCSGLevelOfDetailSwitchingDistance": "200",
+  "DFIntCSGLevelOfDetailSwitchingDistanceL12": "400",
+  "DFFlagTextureQualityOverrideEnabled": "True",
+  "DFIntTextureQualityOverride": "3"
+}
