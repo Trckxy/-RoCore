@@ -138,14 +138,14 @@ static int ShowSavedSettings(string path, DateTime? startedUtc = null)
         ];
         foreach (string flag in flags)
         {
-            string result = "default";
+            string result = "unset";
             if (settings.TryGetProperty(flag, out var property))
             {
-                int value;
+                int value = 0;
                 bool valid = property.ValueKind == JsonValueKind.String
                     ? int.TryParse(property.GetString(), NumberStyles.Integer, CultureInfo.InvariantCulture, out value)
                     : property.ValueKind == JsonValueKind.Number && property.TryGetInt32(out value);
-                result = valid ? property.ToString() : "invalid integer";
+                result = valid ? value.ToString(CultureInfo.InvariantCulture) : "invalid integer";
             }
             Console.WriteLine($"{flag} = {result}");
         }
