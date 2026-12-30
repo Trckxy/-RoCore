@@ -17,7 +17,7 @@ jobs:
           $test = Join-Path $env:RUNNER_TEMP 'RendererTests'
           dotnet new console --no-restore --framework net10.0 -o $test
           if ($LASTEXITCODE) { throw "Test project creation failed" }
-          Copy-Item Renderer.cs $test
+          Copy-Item Renderer.cs,CpuTest.cs $test
           Copy-Item tests/Fixtures.cs.txt (Join-Path $test 'Program.cs')
           dotnet run --project $test -c Release
       - name: Build trimmed reference for startup comparison
@@ -72,7 +72,7 @@ jobs:
           Apply vulkan
           if (!(Test-Path $path)) { throw "Missing new file" }
           $menu = ' ' | & .\publish\RoCoreTools.exe
-          if ($LASTEXITCODE -ne 0 -or !($menu -match 'Smart Renderer')) { throw 'Menu failure' }
+          if ($LASTEXITCODE -ne 0 -or !($menu -match 'RoCore Tools')) { throw 'Menu failure' }
           $invalid = @('[]', 'null', '{"a":1,"a":2}', '{"nested":{"a":1,"a":2}}', '{"a":')
           foreach ($bad in $invalid) {
             Set-Content $path $bad
@@ -115,6 +115,8 @@ jobs:
           if ($LASTEXITCODE -ne 0 -or !($back -match 'OpenGL')) { throw 'Back failed' }
           $cancel = @('2','3') | & .\publish\RoCoreTools.exe 2>&1
           if ($LASTEXITCODE -ne 1 -or !($cancel -match 'No desktop Player found')) { throw 'Unexpected installation detection' }
+          $cpu = '4' | & .\publish\RoCoreTools.exe 2>&1
+          if ($LASTEXITCODE -ne 1 -or !($cpu -match 'Open exactly one')) { throw 'Missing Player handling failed' }
           $native = '.\publish\RoCoreTools.exe'
           $reference = '.\reference\RoCoreTools.exe'
           function Measure-Launch($exe) {

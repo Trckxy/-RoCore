@@ -8,7 +8,7 @@ try
 {
     if (interactive)
     {
-        Console.WriteLine("RoCore  |  Smart Renderer\n");
+        Console.WriteLine("RoCore Tools\n");
         while (true)
         {
             try { Renderer.Status(); }
@@ -17,11 +17,12 @@ try
                 Console.WriteLine("Can't read the Player log. Close Roblox and check again.");
             }
 
-            Console.WriteLine("\n1  Check again\n2  Change renderer\n3  Compare FPS from CSVs");
+            Console.WriteLine("\n1  Check again\n2  Change renderer\n3  Compare FPS from CSVs\n4  Compare Roblox CPU usage");
             Console.Write("Choose a number or press Enter to exit: ");
             string? choice = Console.ReadLine()?.Trim();
             if (string.IsNullOrEmpty(choice)) { interactive = false; return 0; }
             if (choice == "1") continue;
+            if (choice == "4") return CpuTest.Run();
             if (choice == "3")
             {
                 string? first = Prompt("Baseline CSV");
@@ -30,7 +31,7 @@ try
                 if (string.IsNullOrEmpty(second)) continue;
                 return Capture.Compare(first, second);
             }
-            if (choice != "2") { Console.WriteLine("Choose 1, 2 or 3."); continue; }
+            if (choice != "2") { Console.WriteLine("Choose 1 through 4."); continue; }
 
             Console.WriteLine("\n1  Automatic (remove preferences)\n2  DirectX 11\n3  Vulkan (experimental)\n4  OpenGL (experimental)");
             Console.Write("Renderer number or Enter to go back: ");
@@ -49,10 +50,11 @@ try
                 return Apply(mode, targets[number - 1]);
         }
     }
+    if (args.Length == 1 && args[0] == "cpu") return CpuTest.Run();
     if (args.Length == 1 && args[0] == "status") return Renderer.Status();
     if (args.Length == 3 && args[0] == "compare") return Capture.Compare(args[1], args[2]);
     if (args.Length != 2)
-        throw new ArgumentException("Usage: RoCoreTools status | RoCoreTools compare <baseline.csv> <trial.csv> | RoCoreTools <auto|d3d11|vulkan|opengl> <ClientAppSettings.json path>");
+        throw new ArgumentException("Usage: RoCoreTools cpu | RoCoreTools status | RoCoreTools compare <baseline.csv> <trial.csv> | RoCoreTools <auto|d3d11|vulkan|opengl> <ClientAppSettings.json path>");
     return Apply(args[0], Path.GetFullPath(args[1]));
 }
 catch (Exception ex)

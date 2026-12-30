@@ -1,10 +1,20 @@
-# RoCore 0.3.0 | Windows x64
+# RoCore 0.4.0 | Windows x64
 
 ## Play
 
 Download **RoCore-win-x64** from a successful [Windows build](https://github.com/Trckxy/-RoCore/actions/workflows/renderer.yml), extract it and double-click **RoCore.exe**. It opens the registered Start menu shortcut under Programs → Roblox → Roblox Player and exits. Only errors show a dialog. The desktop Player is required. Custom shortcuts, Store installs and third-party launchers are outside this launch path.
 
 RoCore leaves current graphics preferences in place. If you have already tuned the active client, Roblox can use those preferences as usual. An update may reset version-specific settings. Launching alone has no proven FPS benefit. RoCore does not change Windows priorities, install services, lower quality or force a renderer. The builds are unsigned. Keep Windows protections enabled.
+
+## Test CPU usage
+
+Open one desktop Roblox Player and wait for the scene to load. Open **RoCoreTools.exe** and choose **4**. This optional test works without renderer detection. You can also run `RoCoreTools.exe cpu`.
+
+1. Press Enter and return to the game within 10 seconds. Leave it in front for 45 seconds. The tool measures 30 seconds after the initial delay.
+2. Return to Tools for your baseline. Note your existing Roblox maximum frame rate, lower it in Roblox Settings (for example from 240 to 120), close the settings and repeat in the same scene. Leave the camera and graphics unchanged.
+3. Compare the CPU percentages and how the controls feel. Repeat the test. Restore the previous value in Settings if the tradeoff isn't worthwhile.
+
+The tool takes two process CPU time readings per round, divides the difference by elapsed time and active logical processors, and checks foreground focus once per second during measurement. It reports the Player's share of system CPU time, which can differ from Task Manager. It cannot verify the cap or game scene. It never writes settings during this test. A lower cap can reduce frame preparation work at the cost of fewer frames and potentially more input latency.
 
 ## Optional performance testing
 

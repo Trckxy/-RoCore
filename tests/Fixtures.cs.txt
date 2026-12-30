@@ -7,6 +7,17 @@ try
         if (!pass) throw new Exception(label);
         Console.WriteLine("PASS " + label);
     }
+    Check(CpuTest.Percent(60, 30, 8) == 25, "CPU normalization across cores");
+    Check(CpuTest.Percent(0, 30, 8) == 0, "idle CPU");
+    using (var self = System.Diagnostics.Process.GetCurrentProcess())
+    {
+        bool rejected = false;
+        try { CpuTest.Measure(self, 1, _ => false); }
+        catch (InvalidOperationException) { rejected = true; }
+        Check(rejected, "reject unfocused sample");
+        double measured = CpuTest.Measure(self, 1, id => id == self.Id);
+        Check(measured >= 0 && measured <= 100, "Windows CPU time sampling");
+    }
     void Touch(string name)
     {
         string path = Path.Combine(root, name);
